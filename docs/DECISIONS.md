@@ -726,3 +726,10 @@ Looked through the community remasters in USEFUL STUFF before converting Jedi Ac
 
 ### Desktop launcher fix (2026-11-13)
 The first shell-script launcher flashed and quit: macOS blocks a new app from reading external drives ("Operation not permitted" on scripts/run.sh), and my earlier test ran it from a shell that already had drive access, so it missed this. The launcher now asks macOS to open OpenJKDF2.app directly (`open -a ... --env OPENJKDF2_ROOT=...`), which can read its own drive, so no permission prompt is needed. The log goes to ~/Library/Logs/JediKnightRemaster.log instead of logs/last_run.log. Tested by opening the app through LaunchServices (muted copy): the game started and loaded its GOBs.
+
+### Big-screen frame rate (2026-11-13)
+Dom's 7680x3240 ultrawide (25 megapixels) ran at about 11 fps maximized. Timed with scripts/capture.sh at that size (CAPTURE_SIZE=3840x1620, his play settings, vsync off), switching effects off one at a time:
+- Light shafts were 70 of the 86 ms: 16 steps per pixel per light, each reading two full-size buffers at scattered places, at full window resolution. Now a quarter-resolution packed source (shaftsrc_f.glsl: glow, scene brightness, open sky), rays marched at half resolution from it, then blended up. About 3 ms, same look.
+- The effect passes (scene copy, SSAO mix, reflections, fog volumes, smoke, haze, shafts, five bloom layers) blended into the grade buffer at window size even though the scene renders scaled down. The grade buffer is now the scene's size; the grade pass scales it to the window. Small gain.
+- Auto render scale budget 14 -> 10 megapixels: no visible difference at 1:1 on that screen (8 starts to look soft), about 40 % faster.
+Result: 86 ms (11.6 fps) -> 13-15 ms (about 70 fps) on the ultrawide; laptop size 24 ms -> 9 ms (41 -> 107 fps).

@@ -2,10 +2,10 @@
 // sample the glow buffer along the line from this pixel towards the light and accumulate it
 // with decay: bright glowing areas between the pixel and the light smear into rays.
 // Additive over the scene.
-//   tex    - glow (emissive) buffer from the world pass
-//   tex2   - depth target: the sun's rays only come from open sky, and a glow light hidden
-//            behind a wall (checked around its screen position) casts no rays
-//   tex3   - scene colour: its bright parts (light strips, sky) also feed the rays
+//   tex    - packed quarter-resolution source (shaftsrc_f.glsl): r = glow brightness,
+//            g = scene brightness (its bright parts also feed the rays), b = open sky
+//   tex2   - depth target: a glow light hidden behind a wall (checked around its screen
+//            position) casts no rays
 //   param1 - strength
 uniform sampler2D tex;
 uniform sampler2D tex2;
@@ -66,15 +66,13 @@ void main(void)
             uv += stepUV;
             if (skySource)
             {
-                float isSky = texture(tex2, uv).z < -500.0 ? 1.0 : 0.0;
-                float lum = dot(texture(tex3, uv).rgb, vec3(0.2126, 0.7152, 0.0722));
-                accum += isSky * max(lum - 0.45, 0.0) * 0.35 * decay;
+                vec4 src = texture(tex, uv);
+                accum += src.b * max(src.g - 0.45, 0.0) * 0.35 * decay;
                 decay *= 0.94;
                 continue;
             }
-            float glow = dot(texture(tex, uv).rgb, vec3(0.2126, 0.7152, 0.0722));
-            float bright = max(dot(texture(tex3, uv).rgb, vec3(0.2126, 0.7152, 0.0722)) - 0.7, 0.0) * 2.0;
-            accum += (glow + bright) * decay;
+            vec4 src = texture(tex, uv);
+            accum += (src.r + max(src.g - 0.7, 0.0) * 2.0) * decay;
             decay *= 0.91; // stronger per step, to cover the same distance in 16 steps
         }
         accum /= float(SAMPLES);

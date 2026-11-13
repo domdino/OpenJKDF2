@@ -110,6 +110,8 @@ typedef struct std3DFramebuffer
     std3DIntermediateFbo grade; // Added (remaster): half-float scene composite for the grading pass
     std3DIntermediateFbo hazeBlur1; // Added (remaster): blurred scene that lights the haze
     std3DIntermediateFbo hazeBlur2;
+    std3DIntermediateFbo shaft; // Added (remaster): light shafts at half resolution
+    std3DIntermediateFbo shaftSrc; // and their packed source at quarter resolution
 
     GLuint rbo;
     int32_t w;
@@ -173,6 +175,7 @@ enum { FOGU_FINE, FOGU_COARSE, FOGU_FORIGIN, FOGU_FSIZE, FOGU_CORIGIN, FOGU_CSIZ
        FOGU_WX, FOGU_WY, FOGU_WZ, FOGU_CAM, FOGU_FOG, FOGU_FOG2, FOGU_HFOG,
        FOGU_NVOL, FOGU_VCENTER, FOGU_VSIZE, FOGU_VPARAMS, FOGU_VTINT, FOGU_STINT };
 std3DSimpleTexStage std3D_shaftStage;
+std3DSimpleTexStage std3D_shaftSrcStage; // Added (remaster): packed quarter-res shaft source
 static GLint std3D_shaftUniformNum = -1, std3D_shaftUniformPos = -1, std3D_shaftUniformCol = -1;
 // Added (remaster): volumetric sky (sithSky.c, sky_f.glsl). The cloud panorama is refreshed a
 // slice of columns per frame at frame start; sky surfaces sample it on texture unit 7.
@@ -510,7 +513,10 @@ void std3D_generateFramebuffer(int32_t width, int32_t height, std3DFramebuffer* 
     if (jkPlayer_enableGrade)
     {
         pFb->enable_extra |= 4;
-        std3D_generateIntermediateFbo(Window_xSize, Window_ySize, &pFb->grade, 1);
+        // At the scene's resolution, not the window's: on very large screens the scene renders
+        // scaled down (r_autoRenderScale) and a dozen effect passes blend into this buffer, so at
+        // window size they'd each touch 25 million pixels. The grade pass scales it to the window.
+        std3D_generateIntermediateFbo(width, height, &pFb->grade, 1);
     }
 
     // Added (remaster): low-res blurred copies of the scene. They light the haze and give
@@ -520,6 +526,16 @@ void std3D_generateFramebuffer(int32_t width, int32_t height, std3DFramebuffer* 
         pFb->enable_extra |= 8;
         std3D_generateIntermediateFbo(width / 4, height / 4, &pFb->hazeBlur1, 1);
         std3D_generateIntermediateFbo(width / 16, height / 16, &pFb->hazeBlur2, 1);
+    }
+
+    // Added (remaster): light shafts render at half resolution, then blend up onto the scene.
+    // At full window resolution on a 7680x3240 screen they cost 70 ms a frame (16 scattered
+    // reads per pixel per light); the rays are soft, so half resolution looks the same.
+    if (jkPlayer_bLightShafts)
+    {
+        pFb->enable_extra |= 16;
+        std3D_generateIntermediateFbo(width / 2, height / 2, &pFb->shaft, 1);
+        std3D_generateIntermediateFbo(width / 4, height / 4, &pFb->shaftSrc, 1);
     }
 
     pFb->main.fbo = pFb->fbo;
@@ -561,6 +577,8 @@ void std3D_deleteFramebuffer(std3DFramebuffer* pFb)
     std3D_deleteIntermediateFbo(&pFb->grade); // Added (remaster)
     std3D_deleteIntermediateFbo(&pFb->hazeBlur1);
     std3D_deleteIntermediateFbo(&pFb->hazeBlur2);
+    std3D_deleteIntermediateFbo(&pFb->shaft);
+    std3D_deleteIntermediateFbo(&pFb->shaftSrc);
 }
 
 void std3D_swapFramebuffers()
@@ -713,6 +731,7 @@ int init_resources()
     }
     else std3D_smokeStage.program = 0;
     if (!std3D_loadSimpleTexProgram("shaders/shafts", &std3D_shaftStage)) return false;
+    if (!std3D_loadSimpleTexProgram("shaders/shaftsrc", &std3D_shaftSrcStage)) return false;
     std3D_shaftUniformNum = std3D_tryFindUniform(std3D_shaftStage.program, "u_numShafts");
     std3D_shaftUniformPos = std3D_tryFindUniform(std3D_shaftStage.program, "u_shaftPos");
     std3D_shaftUniformCol = std3D_tryFindUniform(std3D_shaftStage.program, "u_shaftCol");
@@ -1027,6 +1046,7 @@ void std3D_FreeResources()
     glDeleteProgram(std3D_ssrStage.program); // Added (remaster)
     glDeleteProgram(std3D_hazeStage.program);
     glDeleteProgram(std3D_shaftStage.program);
+    glDeleteProgram(std3D_shaftSrcStage.program);
     if (std3D_gradeLutTex) glDeleteTextures(1, &std3D_gradeLutTex);
     std3D_gradeLutTex = 0;
     std3D_gradeLutSize = 0;
@@ -1555,7 +1575,7 @@ int std3D_StartScene()
     // the budget and stay native. r_autoRenderScale 0 = always use r_ssaaMultiple as is.
     if (jkPlayer_bAutoRenderScale && Window_xSize > 0 && Window_ySize > 0) {
         double px = (double)Window_xSize * Window_ySize * supersample_level * supersample_level;
-        const double budget = 14.0e6;
+        const double budget = 10.0e6; // was 14: 10 looks the same at 7680x3240 and runs ~40% faster
         if (px > budget) supersample_level *= sqrt(budget / px);
     }
     int32_t tex_w = (int32_t)((double)Window_xSize * supersample_level);
@@ -1566,7 +1586,8 @@ int std3D_StartScene()
         || (!(std3D_pFb->enable_extra & 2) && jkPlayer_enableSSAO)
         || (!!(std3D_pFb->enable_extra & 4) != !!jkPlayer_enableGrade) // Added (remaster)
         || (!!(std3D_pFb->enable_extra & 8) != !!(jkPlayer_bHaze || jkPlayer_bReflections))
-        || (jkPlayer_enableGrade && (std3D_pFb->grade.w != Window_xSize || std3D_pFb->grade.h != Window_ySize)))
+        || (!!(std3D_pFb->enable_extra & 16) != !!jkPlayer_bLightShafts)
+        || (jkPlayer_enableGrade && (std3D_pFb->grade.w != tex_w || std3D_pFb->grade.h != tex_h)))
     {
         std3D_deleteFramebuffer(std3D_pFb);
         std3D_generateFramebuffer(tex_w, tex_h, std3D_pFb);
@@ -3744,8 +3765,18 @@ void std3D_DrawSceneFbo()
             glUniform1i(std3D_shaftUniformNum, n);
             glUniform4fv(std3D_shaftUniformPos, n, aPos);
             glUniform4fv(std3D_shaftUniformCol, n, aCol);
+            // Pack glow, scene brightness and open sky at quarter resolution, march the rays at
+            // half resolution from that, then blend them up onto the scene (bilinear).
+            glDisable(GL_BLEND);
+            std3D_DrawSimpleTex(&std3D_shaftSrcStage, &std3D_pFb->shaftSrc, std3D_pFb->tex1, std3D_pFb->tex4, std3D_pFb->tex0, 0.0, 0.0, 0.0, 0);
+            glUseProgram(std3D_shaftStage.program);
+            glBindFramebuffer(GL_FRAMEBUFFER, std3D_pFb->shaft.fbo);
+            glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+            glClear(GL_COLOR_BUFFER_BIT);
+            std3D_DrawSimpleTex(&std3D_shaftStage, &std3D_pFb->shaft, std3D_pFb->shaftSrc.tex, std3D_pFb->tex4, 0, jkPlayer_shaftStrength, 0.0, 0.0, 0);
+            glEnable(GL_BLEND);
             glBlendFunc(GL_ONE, GL_ONE);
-            std3D_DrawSimpleTex(&std3D_shaftStage, pOut, std3D_pFb->tex1, std3D_pFb->tex4, std3D_pFb->tex0, jkPlayer_shaftStrength, 0.0, 0.0, 0);
+            std3D_DrawSimpleTex(&std3D_texFboStage, pOut, std3D_pFb->shaft.tex, 0, 0, 1.0, 1.0, 1.0, 0);
         }
     }
 

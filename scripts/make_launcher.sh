@@ -1,7 +1,7 @@
 #!/bin/sh
 # Make a double-click launcher on the Desktop: "Jedi Knight Remaster.app", with the GOG icon,
-# which runs scripts/run.sh. The first launch may ask to let it access files on the external
-# drive: allow it once.
+# which starts the game the same way scripts/run.sh does (run.sh once first, to set up the
+# links it makes in gamedata/jk1).
 #
 #   scripts/make_launcher.sh [destination folder, default ~/Desktop]
 set -e
@@ -43,15 +43,20 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
 </dict>
 </plist>
 EOF
+# The launcher can't read the drive itself: macOS blocks a new app from external volumes
+# ("Operation not permitted") unless it's granted access. So it doesn't run scripts/run.sh;
+# it asks macOS to open OpenJKDF2.app directly (which can read its own drive), with the same
+# settings run.sh uses. The log goes to ~/Library/Logs/JediKnightRemaster.log.
 cat > "$APP/Contents/MacOS/launcher" <<EOF
 #!/bin/sh
-# Jedi Knight Remaster launcher (scripts/make_launcher.sh): runs scripts/run.sh.
+# Jedi Knight Remaster launcher (scripts/make_launcher.sh).
 ROOT="$ROOT"
-if [ ! -x "\$ROOT/scripts/run.sh" ]; then
+if [ ! -d "\$ROOT/OpenJKDF2.app" ]; then
     /usr/bin/osascript -e 'display dialog "Can'"'"'t find the game at $ROOT. Is the drive connected?" buttons {"OK"} default button 1 with icon stop' >/dev/null
     exit 1
 fi
-cd "\$ROOT" && exec scripts/run.sh
+LOG="\$HOME/Library/Logs/JediKnightRemaster.log"
+exec /usr/bin/open -n -a "\$ROOT/OpenJKDF2.app" --env OPENJKDF2_ROOT="\$ROOT/gamedata/jk1" --stdout "\$LOG" --stderr "\$LOG"
 EOF
 chmod +x "$APP/Contents/MacOS/launcher"
 codesign --force -s - "$APP" >/dev/null 2>&1 || true

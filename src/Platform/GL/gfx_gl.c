@@ -1,0 +1,129 @@
+// Added (remaster): the graphics layer (src/Platform/gfx.h) on OpenGL. These are the exact
+// calls std3D.c made itself before the layer existed, so the picture is unchanged.
+#include "types.h"
+#include "SDL2_helper.h"   // OpenGL headers, as std3D.c gets them
+#include "Platform/gfx.h"
+
+#ifndef GL_TEXTURE_MAX_ANISOTROPY_EXT
+#define GL_TEXTURE_MAX_ANISOTROPY_EXT 0x84FE
+#endif
+
+// Internal format, upload format and upload type for each gfxFormat.
+static void gfx_GlFormat(gfxFormat f, int uploadHalf, GLint* pInternal, GLenum* pFormat, GLenum* pType)
+{
+    switch (f) {
+    case GFX_R8:              *pInternal = GL_R8;      *pFormat = GL_RED;  *pType = GL_UNSIGNED_BYTE; break;
+    case GFX_RGB8:            *pInternal = GL_RGB8;    *pFormat = GL_RGB;  *pType = GL_UNSIGNED_BYTE; break;
+    case GFX_RGBA8:           *pInternal = GL_RGBA8;   *pFormat = GL_RGBA; *pType = GL_UNSIGNED_BYTE; break;
+    case GFX_RGBA8_FROM_BGRA: *pInternal = GL_RGBA8;   *pFormat = GL_BGRA; *pType = GL_UNSIGNED_BYTE; break;
+    case GFX_RGB16F:          *pInternal = GL_RGB16F;  *pFormat = GL_RGB;  *pType = uploadHalf ? GL_HALF_FLOAT : GL_FLOAT; break;
+    case GFX_RGBA16F:         *pInternal = GL_RGBA16F; *pFormat = GL_RGBA; *pType = uploadHalf ? GL_HALF_FLOAT : GL_FLOAT; break;
+    case GFX_RGB32F:          *pInternal = GL_RGB32F;  *pFormat = GL_RGB;  *pType = GL_FLOAT; break;
+    case GFX_RGBA32F:         *pInternal = GL_RGBA32F; *pFormat = GL_RGBA; *pType = GL_FLOAT; break;
+    case GFX_RGB565:          *pInternal = GL_RGB8;    *pFormat = GL_RGB;  *pType = GL_UNSIGNED_SHORT_5_6_5; break;
+    case GFX_RGB565_REV:      *pInternal = GL_RGB8;    *pFormat = GL_RGB;  *pType = GL_UNSIGNED_SHORT_5_6_5_REV; break;
+    case GFX_RGBA5551:        *pInternal = GL_RGBA8;   *pFormat = GL_RGBA; *pType = GL_UNSIGNED_SHORT_5_5_5_1; break;
+    case GFX_RGBA1555_REV:    *pInternal = GL_RGBA8;   *pFormat = GL_RGBA; *pType = GL_UNSIGNED_SHORT_1_5_5_5_REV; break;
+    default:                  *pInternal = GL_RGBA8;   *pFormat = GL_RGBA; *pType = GL_UNSIGNED_BYTE; break;
+    }
+}
+
+static GLint gfx_GlFilter(gfxFilter f)
+{
+    switch (f) {
+    case GFX_LINEAR:              return GL_LINEAR;
+    case GFX_NEAREST_MIP_NEAREST: return GL_NEAREST_MIPMAP_NEAREST;
+    case GFX_LINEAR_MIP_NEAREST:  return GL_LINEAR_MIPMAP_NEAREST;
+    case GFX_NEAREST_MIP_LINEAR:  return GL_NEAREST_MIPMAP_LINEAR;
+    case GFX_LINEAR_MIP_LINEAR:   return GL_LINEAR_MIPMAP_LINEAR;
+    default:                      return GL_NEAREST;
+    }
+}
+
+static void gfx_GlSampling(GLenum target, const gfxTexDesc* d)
+{
+    glTexParameteri(target, GL_TEXTURE_MAG_FILTER, gfx_GlFilter(d->magFilter));
+    glTexParameteri(target, GL_TEXTURE_MIN_FILTER, gfx_GlFilter(d->minFilter));
+    GLint wrap = d->repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE;
+    glTexParameteri(target, GL_TEXTURE_WRAP_S, wrap);
+    glTexParameteri(target, GL_TEXTURE_WRAP_T, wrap);
+    if (target == GL_TEXTURE_3D) glTexParameteri(target, GL_TEXTURE_WRAP_R, wrap);
+    if (d->maxLevel != 0) {
+        glTexParameteri(target, GL_TEXTURE_BASE_LEVEL, 0);
+        glTexParameteri(target, GL_TEXTURE_MAX_LEVEL, d->maxLevel > 0 ? d->maxLevel : 0);
+    }
+    if (d->anisotropy > 1.0f) glTexParameterf(target, GL_TEXTURE_MAX_ANISOTROPY_EXT, d->anisotropy);
+}
+
+gfxTex gfx_TexCreate2D(int w, int h, gfxFormat fmt, const gfxTexDesc* d, const void* data)
+{
+    static const gfxTexDesc def = {0};
+    if (!d) d = &def;
+    GLint internal; GLenum format, type;
+    gfx_GlFormat(fmt, d->uploadHalf, &internal, &format, &type);
+    GLuint t = 0;
+    glGenTextures(1, &t);
+    glBindTexture(GL_TEXTURE_2D, t);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);   // rows packed tightly
+    glTexImage2D(GL_TEXTURE_2D, 0, internal, w, h, 0, format, type, data);
+    gfx_GlSampling(GL_TEXTURE_2D, d);
+    if (d->genMips) glGenerateMipmap(GL_TEXTURE_2D);
+    return t;
+}
+
+gfxTex gfx_TexCreate3D(int w, int h, int depth, gfxFormat fmt, const gfxTexDesc* d, const void* data)
+{
+    static const gfxTexDesc def = {0};
+    if (!d) d = &def;
+    GLint internal; GLenum format, type;
+    gfx_GlFormat(fmt, d->uploadHalf, &internal, &format, &type);
+    GLuint t = 0;
+    glGenTextures(1, &t);
+    glBindTexture(GL_TEXTURE_3D, t);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    glTexImage3D(GL_TEXTURE_3D, 0, internal, w, h, depth, 0, format, type, data);
+    gfx_GlSampling(GL_TEXTURE_3D, d);
+    return t;
+}
+
+void gfx_TexSetSampling(gfxTex t, const gfxTexDesc* d)
+{
+    glBindTexture(GL_TEXTURE_2D, t);
+    gfx_GlSampling(GL_TEXTURE_2D, d);
+}
+
+void gfx_TexUpdate2D(gfxTex t, int x, int y, int w, int h, gfxFormat fmt, const void* data)
+{
+    GLint internal; GLenum format, type;
+    gfx_GlFormat(fmt, 0, &internal, &format, &type);
+    glBindTexture(GL_TEXTURE_2D, t);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, w, h, format, type, data);
+}
+
+void gfx_TexGenMips(gfxTex t)
+{
+    glBindTexture(GL_TEXTURE_2D, t);
+    glGenerateMipmap(GL_TEXTURE_2D);
+}
+
+void gfx_TexBind(int unit, gfxTex t)
+{
+    glActiveTexture(GL_TEXTURE0 + unit);
+    glBindTexture(GL_TEXTURE_2D, t);
+}
+
+void gfx_TexBind3D(int unit, gfxTex t)
+{
+    glActiveTexture(GL_TEXTURE0 + unit);
+    glBindTexture(GL_TEXTURE_3D, t);
+}
+
+void gfx_TexFree(gfxTex* t)
+{
+    if (t && *t) {
+        GLuint id = *t;
+        glDeleteTextures(1, &id);
+        *t = 0;
+    }
+}

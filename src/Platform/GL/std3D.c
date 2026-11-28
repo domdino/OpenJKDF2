@@ -1,4 +1,5 @@
 #include "Platform/std3D.h"
+#include "Platform/gfx.h" // Added (remaster): graphics layer (docs/metal-stage3-design.md)
 #include <ctype.h> // Added (remaster): light map file names
 
 #include "Raster/rdCache.h"
@@ -341,16 +342,8 @@ void std3D_generateIntermediateFbo(int32_t width, int32_t height, std3DIntermedi
     glBindFramebuffer(GL_FRAMEBUFFER, pFbo->fbo);
     
     // Set up our framebuffer texture
-    glGenTextures(1, &pFbo->tex);
-    glBindTexture(GL_TEXTURE_2D, pFbo->tex);
-    glTexImage2D(GL_TEXTURE_2D, 0, isFloat ? GL_RGBA16F : GL_RGBA8, width, height, 0, GL_RGBA, isFloat ? GL_FLOAT : GL_UNSIGNED_BYTE, NULL);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 1);
-    glGenerateMipmap(GL_TEXTURE_2D);
+    gfxTexDesc td = {GFX_LINEAR, GFX_LINEAR, 0, 1, 1}; // Added (remaster): graphics layer
+    pFbo->tex = gfx_TexCreate2D(width, height, isFloat ? GFX_RGBA16F : GFX_RGBA8, &td, NULL);
     
     // Attach fbTex to our currently bound framebuffer fb
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, pFbo->tex, 0);
@@ -411,79 +404,37 @@ void std3D_generateFramebuffer(int32_t width, int32_t height, std3DFramebuffer* 
     glBindFramebuffer(GL_FRAMEBUFFER, pFb->fbo);
     
     // Set up our framebuffer texture
-    glGenTextures(1, &pFb->tex0);
-    glBindTexture(GL_TEXTURE_2D, pFb->tex0);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     // Added (remaster): cap the mip chain. The haze pass builds mips of this every frame and
     // the default (up to level 1000) meant a full chain of the whole scene each time.
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 2);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    { gfxTexDesc td = {GFX_LINEAR, GFX_LINEAR, 0, 2, 0}; pFb->tex0 = gfx_TexCreate2D(width, height, GFX_RGBA8, &td, NULL); }
     
     // Attach fbTex to our currently bound framebuffer fb
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, pFb->tex0, 0);
 
     // Set up our emissive fb texture
-    glGenTextures(1, &pFb->tex1);
-    glBindTexture(GL_TEXTURE_2D, pFb->tex1);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_FLOAT, NULL);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 1);
-    glGenerateMipmap(GL_TEXTURE_2D);
-    //glGenerateMipmap(GL_TEXTURE_2D);
+    { gfxTexDesc td = {GFX_LINEAR, GFX_LINEAR, 0, 1, 1}; pFb->tex1 = gfx_TexCreate2D(width, height, GFX_RGBA16F, &td, NULL); }
     
     // Attach fbTex to our currently bound framebuffer fb
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, pFb->tex1, 0);
 
     // Set up our position fb texture
-    glGenTextures(1, &pFb->tex2);
-    glBindTexture(GL_TEXTURE_2D, pFb->tex2);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_FLOAT, NULL);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    { gfxTexDesc td = {GFX_NEAREST, GFX_NEAREST, 0, 0, 0}; pFb->tex2 = gfx_TexCreate2D(width, height, GFX_RGBA16F, &td, NULL); }
 
     // Attach fbTex to our currently bound framebuffer fb
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT2, GL_TEXTURE_2D, pFb->tex2, 0);
 
     // Set up our normal fb texture
-    glGenTextures(1, &pFb->tex3);
-    glBindTexture(GL_TEXTURE_2D, pFb->tex3);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_FLOAT, NULL);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    { gfxTexDesc td = {GFX_NEAREST, GFX_NEAREST, 0, 0, 0}; pFb->tex3 = gfx_TexCreate2D(width, height, GFX_RGBA16F, &td, NULL); }
     
     // Attach fbTex to our currently bound framebuffer fb
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT3, GL_TEXTURE_2D, pFb->tex3, 0);
 
     // Added (remaster): reflection data target. Only drawn to when reflections are on.
-    glGenTextures(1, &pFb->tex4);
-    glBindTexture(GL_TEXTURE_2D, pFb->tex4);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0, GL_RGBA, GL_FLOAT, NULL);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    { gfxTexDesc td = {GFX_NEAREST, GFX_NEAREST, 0, 0, 0}; pFb->tex4 = gfx_TexCreate2D(width, height, GFX_RGBA16F, &td, NULL); }
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT4, GL_TEXTURE_2D, pFb->tex4, 0);
 
     // Added (remaster): material target (roughness, metalness) for the reflection pass.
-    glGenTextures(1, &pFb->tex5);
-    glBindTexture(GL_TEXTURE_2D, pFb->tex5);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    { gfxTexDesc td = {GFX_NEAREST, GFX_NEAREST, 0, 0, 0}; pFb->tex5 = gfx_TexCreate2D(width, height, GFX_RGBA8, &td, NULL); }
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT5, GL_TEXTURE_2D, pFb->tex5, 0);
 
     // Set up our render buffer
@@ -861,91 +812,35 @@ int init_resources()
     programMenu_uniform_displayPalette = std3D_tryFindUniform(programMenu, "displayPalette");
     
     // Blank texture
-    glGenTextures(1, &blank_tex);
     blank_data = jkgm_alloc_aligned(0x400);
     memset(blank_data, 0x0, 0x400);
     
-    glBindTexture(GL_TEXTURE_2D, blank_tex);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
-    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-    
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB8, 16, 16, 0, GL_RGB, GL_UNSIGNED_BYTE, blank_data);
+    { gfxTexDesc td = {GFX_NEAREST, GFX_NEAREST, 0, -1, 0}; blank_tex = gfx_TexCreate2D(16, 16, GFX_RGB8, &td, blank_data); } // Added (remaster): graphics layer
 
     // Blank texture
-    glGenTextures(1, &blank_tex_white);
     blank_data_white = jkgm_alloc_aligned(0x400);
     memset(blank_data_white, 0xFF, 0x400);
     
-    glBindTexture(GL_TEXTURE_2D, blank_tex_white);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
-    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-    
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB8, 16, 16, 0, GL_RGB, GL_UNSIGNED_BYTE, blank_data_white);
+    { gfxTexDesc td = {GFX_NEAREST, GFX_NEAREST, 0, -1, 0}; blank_tex_white = gfx_TexCreate2D(16, 16, GFX_RGB8, &td, blank_data_white); } // Added (remaster): graphics layer
 
     // World palette
-    glGenTextures(1, &worldpal_texture);
     worldpal_data = jkgm_alloc_aligned(0x300);
     memset(worldpal_data, 0xFF, 0x300);
     
-    glBindTexture(GL_TEXTURE_2D, worldpal_texture);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
-    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-    //glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    //glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB8, 256, 1, 0, GL_RGB, GL_UNSIGNED_BYTE, worldpal_data);
+    { gfxTexDesc td = {GFX_NEAREST, GFX_NEAREST, 0, -1, 0}; worldpal_texture = gfx_TexCreate2D(256, 1, GFX_RGB8, &td, worldpal_data); } // Added (remaster): graphics layer
 
     // World palette aLights
-    glGenTextures(1, &worldpal_lights_texture);
     worldpal_lights_data = jkgm_alloc_aligned(0x4000);
     memset(worldpal_lights_data, 0xFF, 0x4000);
     
-    glBindTexture(GL_TEXTURE_2D, worldpal_lights_texture);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
-    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-    //glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    //glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, 256, 0x40, 0, GL_RED, GL_UNSIGNED_BYTE, worldpal_lights_data);
+    { gfxTexDesc td = {GFX_NEAREST, GFX_NEAREST, 0, -1, 0}; worldpal_lights_texture = gfx_TexCreate2D(256, 0x40, GFX_R8, &td, worldpal_lights_data); } // Added (remaster): graphics layer
     
     
     // Display palette
-    glGenTextures(1, &displaypal_texture);
     displaypal_data = jkgm_alloc_aligned(0x400);
     memset(displaypal_data, 0xFF, 0x300);
     
-    glBindTexture(GL_TEXTURE_2D, displaypal_texture);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
-    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-    //glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    //glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB8, 256, 1, 0, GL_RGB, GL_UNSIGNED_BYTE, displaypal_data);
+    { gfxTexDesc td = {GFX_NEAREST, GFX_NEAREST, 0, -1, 0}; displaypal_texture = gfx_TexCreate2D(256, 1, GFX_RGB8, &td, displaypal_data); } // Added (remaster): graphics layer
 
     // Tiled random
     // FLEXTODO

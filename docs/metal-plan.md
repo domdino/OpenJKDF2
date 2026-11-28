@@ -1,6 +1,6 @@
 # Metal plan: the renderer on Apple's own graphics, with MetalFX upscaling
 
-Status: proposed (2026-11-28). Dom: "let's move to Metal". This is the biggest change so far (it replaces the renderer the whole remaster is built on, and CLAUDE.md says "the OpenGL path is what we build on"), so this plan needs a yes before any of it starts.
+Status: stages 1 and 2 done (2026-11-28, see DECISIONS): MetalFX spatial upscaling is in (`r_upscaler`), +43 % on the ultrawide and +92 % at laptop size with the full remaster look. Per-pass GPU timing isn't possible on Apple's OpenGL (its timer queries return zero), so it moves to stage 3. Stage 3 next. Dom: "let's move to Metal". This is the biggest change so far (it replaces the renderer the whole remaster is built on, and CLAUDE.md says "the OpenGL path is what we build on"), so this plan needs a yes before any of it starts.
 
 ## Why
 

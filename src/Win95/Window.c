@@ -4,6 +4,7 @@
 #include "General/stdString.h"
 #include "World/sithWorld.h"
 #include "Main/jkCutscene.h"
+#include "Dss/sithGamesave.h"
 #include "Main/sithCommand.h"
 #include "Engine/sithCamera.h"
 #include "Engine/sithKeyFrame.h"
@@ -1539,12 +1540,30 @@ static void Window_DevCaptureTick(void)
                 printf("CAPTURE: command %s -> %d\n", c, jkDev_TryCommand(c));
             }
         }
+        // OPENJKDF2_CAPTURE_SAVE=file.jks: restore that save (from the capture profile's folder)
+        // once the level is up, so the shot comes after the save-restore load path.
+        const char* pSave = getenv("OPENJKDF2_CAPTURE_SAVE");
+        // OPENJKDF2_CAPTURE_SAVE=@roundtrip: save the game now and restore that save 3 s later.
+        if (pSave && !strcmp(pSave, "@roundtrip")) {
+            printf("CAPTURE: saving _capture_rt.jks -> %d\n", sithGamesave_Save("_capture_rt.jks", 1, 0, (char16_t*)u"capture"));
+        }
+        else if (pSave && pSave[0]) {
+            char aSave[128];
+            stdString_SafeStrCopy(aSave, pSave, sizeof(aSave));
+            printf("CAPTURE: restoring save %s -> %d\n", aSave, sithGamesave_Restore(aSave, 0, 0));
+        }
         tMark = now;
         state = 1;
         return;
     }
 
     if (state == 1) {
+        static int bRoundtripDone = 0;
+        const char* pRt = getenv("OPENJKDF2_CAPTURE_SAVE");
+        if (pRt && !strcmp(pRt, "@roundtrip") && !bRoundtripDone && now - tMark > 3000000000ull) {
+            printf("CAPTURE: restoring _capture_rt.jks -> %d\n", sithGamesave_Restore("_capture_rt.jks", 0, 0));
+            bRoundtripDone = 1;
+        }
         // Weapon switch 2 s in, after the level's startup scripts have picked their weapon.
         static int bWeaponDone = 0;
         const char* pWeap = getenv("OPENJKDF2_CAPTURE_WEAPON");

@@ -21,6 +21,7 @@
 #      CAPTURE_HDVIDEO (folder of HD cutscene replacements, default hd/video),
 #      CAPTURE_CAMERA (1 = third-person camera, to see Kyle),
 #      CAPTURE_BIN=metal (run the Metal renderer build, OpenJKDF2-Metal.app),
+#      CAPTURE_SAVE=/path/to/file.jks (restore that save once the level is up; e.g. Dom's autosave),
 #      CAPTURE_MENU=1 (no level: shoot the main menu CAPTURE_DELAY s after launch; try 25),
 #      CAPTURE_CAMOFF ("x y z", with CAPTURE_CAMERA=1: camera there in Kyle's frame looking at him,
 #      x right, y forward, z up, e.g. "0.25 0.3 0.05" to see the gun in his hand),
@@ -84,6 +85,11 @@ if [ -z "$WARP" ] && [ "${CAPTURE_MAP:-01narshadda.jkl}" = "01narshadda.jkl" ]; 
     WARP="-10.4434 -5.4551 -1.1299 0 -59.98 0"
 fi
 
+# CAPTURE_SAVE: copy the save into every capture profile folder so the engine finds it.
+# CAPTURE_SAVE=@roundtrip saves the game as the capture starts and restores it 3 s later.
+SAVE_ARG=""
+if [ "${CAPTURE_SAVE:-}" = "@roundtrip" ]; then SAVE_ARG="@roundtrip"
+elif [ -n "${CAPTURE_SAVE:-}" ]; then for d in "$CAPROOT"/player/*/; do cp "$CAPTURE_SAVE" "$d"; done; SAVE_ARG="$(basename "$CAPTURE_SAVE")"; fi
 # CAPTURE_MENU=1 launches to the menus instead of straight into a level.
 LAUNCH_ARGS="-autostart -sp -episode JK1 -map ${CAPTURE_MAP:-01narshadda.jkl}"
 [ "${CAPTURE_MENU:-}" = "1" ] && LAUNCH_ARGS=""
@@ -113,6 +119,7 @@ OPENJKDF2_CAPTURE_WEAPON="${CAPTURE_WEAPON:-}" \
 OPENJKDF2_CAPTURE_SEQ="${CAPTURE_SEQ:-}" \
 OPENJKDF2_CAPTURE_SIZE="${CAPTURE_SIZE:-}" \
 OPENJKDF2_CAPTURE_MENU="${CAPTURE_MENU:-}" \
+OPENJKDF2_CAPTURE_SAVE="$SAVE_ARG" \
     script -q /dev/null "$BIN" $LAUNCH_ARGS \
     < /dev/null > "$OUT_DIR/$NAME.log" 2>&1 || true
 

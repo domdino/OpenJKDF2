@@ -974,10 +974,12 @@ int jkPlayer_ReadConf(char16_t *name)
 #ifdef TARGET_RETRO_HOMEBREW
         sithControl_DefaultInit();
 #endif
-#if defined(TARGET_IOS) || defined(TARGET_ANDROID)
+#if !defined(TARGET_RETRO_HOMEBREW)
         // Added: ReadConf above wiped every binding and restored only the
         // key/button ones, so the on-screen pad's sticks would be left unbound.
         // Narrower than the RETRO hack: it keeps the profile's own key binds.
+        // Added (remaster): on desktop too, or a gamepad's sticks are dead once a
+        // profile is loaded (axis binds are never saved, so nothing is lost).
         sithControl_RestoreAxisBindings();
 #endif
         if ( stdConffile_ReadArgs() )

@@ -40,7 +40,7 @@ typedef enum { GFX_NEAREST = 0, GFX_LINEAR, GFX_NEAREST_MIP_NEAREST, GFX_LINEAR_
                GFX_NEAREST_MIP_LINEAR, GFX_LINEAR_MIP_LINEAR } gfxFilter;
 typedef struct {
     gfxFilter minFilter, magFilter;
-    int repeat;          // 1 = wrap, 0 = clamp to edge
+    int repeat;          // 1 = wrap, 0 = clamp to edge, 2 = wrap horizontally only (panoramas)
     int maxLevel;        // highest mip level allowed; 0 = leave the API's default, -1 = level 0 only
     int genMips;         // 1 = build mips from the data right after creating
     float anisotropy;    // anisotropic filtering amount; 0 = leave as is, 1 = off

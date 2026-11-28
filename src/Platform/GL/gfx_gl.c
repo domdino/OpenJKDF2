@@ -45,8 +45,8 @@ static void gfx_GlSampling(GLenum target, const gfxTexDesc* d)
 {
     glTexParameteri(target, GL_TEXTURE_MAG_FILTER, gfx_GlFilter(d->magFilter));
     glTexParameteri(target, GL_TEXTURE_MIN_FILTER, gfx_GlFilter(d->minFilter));
-    GLint wrap = d->repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE;
-    glTexParameteri(target, GL_TEXTURE_WRAP_S, wrap);
+    GLint wrap = d->repeat == 1 ? GL_REPEAT : GL_CLAMP_TO_EDGE;
+    glTexParameteri(target, GL_TEXTURE_WRAP_S, d->repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE);
     glTexParameteri(target, GL_TEXTURE_WRAP_T, wrap);
     if (target == GL_TEXTURE_3D) glTexParameteri(target, GL_TEXTURE_WRAP_R, wrap);
     if (d->maxLevel != 0) {

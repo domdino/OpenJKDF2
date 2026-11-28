@@ -1048,9 +1048,7 @@ static void std3D_SkyUpdatePanorama(void)
     if (!std3D_skyPanoReady)
     {
         std3D_generateIntermediateFbo(STD3D_SKY_PANO_W, STD3D_SKY_PANO_H, &std3D_skyPano, 1);
-        gfx_TexBindActive(std3D_skyPano.tex);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+        { gfxTexDesc td = {GFX_LINEAR, GFX_LINEAR, 2, -1, 0}; gfx_TexSetSampling(std3D_skyPano.tex, &td); } // Added (remaster): wraps around 360
         gfx_TexBindActive(0);
         std3D_skyPanoReady = 1;
     }
@@ -1550,13 +1548,13 @@ int std3D_StartScene()
     {
         gfx_TexBindActive(worldpal_texture);
         memcpy(worldpal_data, rdColormap_pCurMap->colors, 0x300);
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 1, GL_RGB, GL_UNSIGNED_BYTE, worldpal_data);
+        gfx_TexUpdate2D(worldpal_texture, 0, 0, 256, 1, GFX_RGB8, worldpal_data); // Added (remaster): graphics layer
     
         if (rdColormap_pCurMap->lightlevel)
         {
             gfx_TexBindActive(worldpal_lights_texture);
             memcpy(worldpal_lights_data, rdColormap_pCurMap->lightlevel, 0x4000);
-            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 0x40, GL_RED, GL_UNSIGNED_BYTE, worldpal_lights_data);
+            gfx_TexUpdate2D(worldpal_lights_texture, 0, 0, 256, 0x40, GFX_R8, worldpal_lights_data); // Added (remaster): graphics layer
         }
 
         loaded_colormap = rdColormap_pCurMap;
@@ -1565,13 +1563,13 @@ int std3D_StartScene()
     {
         gfx_TexBindActive(worldpal_texture);
         memcpy(worldpal_data, sithWorld_g_pCurrentWorld->colormaps->colors, 0x300);
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 1, GL_RGB, GL_UNSIGNED_BYTE, worldpal_data);
+        gfx_TexUpdate2D(worldpal_texture, 0, 0, 256, 1, GFX_RGB8, worldpal_data); // Added (remaster): graphics layer
     
         if (sithWorld_g_pCurrentWorld->colormaps->lightlevel)
         {
             gfx_TexBindActive(worldpal_lights_texture);
             memcpy(worldpal_lights_data, sithWorld_g_pCurrentWorld->colormaps->lightlevel, 0x4000);
-            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 0x40, GL_RED, GL_UNSIGNED_BYTE, worldpal_lights_data);
+            gfx_TexUpdate2D(worldpal_lights_texture, 0, 0, 256, 0x40, GFX_R8, worldpal_lights_data); // Added (remaster): graphics layer
         }
 
         loaded_colormap = sithWorld_g_pCurrentWorld->colormaps;
@@ -1581,7 +1579,7 @@ int std3D_StartScene()
     {
         gfx_TexBindActive(displaypal_texture);
         memcpy(displaypal_data, stdDisplay_masterPalette, 0x300);
-        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 1, GL_RGB, GL_UNSIGNED_BYTE, displaypal_data);
+        gfx_TexUpdate2D(displaypal_texture, 0, 0, 256, 1, GFX_RGB8, displaypal_data); // Added (remaster): graphics layer
     }
 
 #if 0
@@ -1902,7 +1900,7 @@ static void std3D_PresentSWWorld(void)
     // Upload the current frame's world pixels EVERY frame (like the menu buffer) — uploading only on
     // (re)create would freeze the world on the first rendered frame.
     gfx_TexBindActive(std3D_swWorldTexId);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RED, GL_UNSIGNED_BYTE, pWorld->sdlSurface->pixels);
+    gfx_TexUpdate2DRows(std3D_swWorldTexId, 0, 0, w, h, GFX_R8, pWorld->sdlSurface->pitch, pWorld->sdlSurface->pixels); // Added (remaster): graphics layer
 
     glBindFramebuffer(GL_FRAMEBUFFER, std3D_windowFbo);
     glDepthMask(GL_TRUE);
@@ -2475,7 +2473,8 @@ void std3D_DrawMapOverlay()
     gfx_TexBind(0, blank_tex);
     
     gfx_TexBind(0, Video_overlayTexId);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, Video_overlayMapBuffer.format.width, Video_overlayMapBuffer.format.height, GL_RED, GL_UNSIGNED_BYTE, Video_overlayMapBuffer.sdlSurface->pixels);
+    gfx_TexUpdate2DRows(Video_overlayTexId, 0, 0, Video_overlayMapBuffer.format.width, Video_overlayMapBuffer.format.height, GFX_R8,
+                        Video_overlayMapBuffer.sdlSurface->pitch, Video_overlayMapBuffer.sdlSurface->pixels); // Added (remaster): graphics layer
 
     gfx_TexBind(1, displaypal_texture);
 

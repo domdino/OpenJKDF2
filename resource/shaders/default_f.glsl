@@ -831,13 +831,23 @@ void main(void)
         vec3 V = normalize(-ppl_P);
         float F = 0.02 + 0.98 * pow(1.0 - clamp(dot(ppl_N, V), 0.0, 1.0), 5.0);
         main_color.rgb *= mix(0.6, 0.25, F);
-        if (u_skyOn != 0)
+        // How much open sky this water sees: measured per face for water meshes (v), else
+        // all or nothing by whether the level has a sky.
+        float open = (u_skyOn == 0) ? 0.0 : ((u_worldSpace == 1) ? clamp(f_uv.y, 0.0, 1.0) : 1.0);
+        // Under a roof: a darker, less saturated body, and a sheen of the room's own (baked)
+        // light, strongest at grazing angles. The reflection pass adds walls and lights.
+        float l = dot(main_color.rgb, vec3(0.2126, 0.7152, 0.0722));
+        vec3 indoor = mix(vec3(l), main_color.rgb, 0.6) * 0.6 + vertex_color.rgb * (0.05 + 0.5 * F);
+        // In the open: the body plus the volumetric sky, mirrored.
+        vec3 outdoor = main_color.rgb;
+        if (open > 0.0)
         {
             vec3 Rc = reflect(-V, ppl_N);
             vec3 Rw = normalize(vec3(dot(Rc, u_skyWX), dot(Rc, u_skyWY), dot(Rc, u_skyWZ)));
             Rw.z = abs(Rw.z);
-            main_color.rgb += skyColor(Rw) * (F * 0.8 / (1.0 + 10.4 * 0.25));
+            outdoor += skyColor(Rw) * (F * 0.8 / (1.0 + 10.4 * 0.25));
         }
+        main_color.rgb = mix(indoor, outdoor, smoothstep(0.0, 0.5, open));
     }
     // Added (remaster): where the baked light on a model goes past full (a boot next to a floor
     // strip), the excess glows on top in the light's colour, whatever the texture: an edge that

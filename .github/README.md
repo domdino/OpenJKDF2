@@ -127,7 +127,22 @@ That breaks down into concrete engine work:
 
 ## Latest
 
-Every comparison below is the real 1997 game (original models, textures and lighting) on the left and the remaster on the right. Work in progress lives on feature branches until it's been playtested; the newest items are on [`stage2-atmosphere`](https://github.com/domdino/OpenJKDF2/tree/stage2-atmosphere).
+Every comparison below is the real 1997 game (original models, textures and lighting) on the left and the remaster on the right. New work lands on feature branches first and merges here once it's been checked.
+
+**Rain on the storm levels.** The Maw, Sarris and the ascent now have the storm their skies promised (and Katarn's farm a drizzle). Streaks fall around the player in two layers, near and far, and stop under roofs, bridges and indoors, using a baked map of what's overhead. Where they land they splash, and open ground gets soaked: darker, glossy and rippled by the drops, so the reflections shimmer. ([clip](../docs/screenshots/stage3-rain-sarris.mp4))
+
+![Sarris rooftop in the storm: 1997 vs rain, splashes and soaked ground](../docs/screenshots/stage3-rain-sarris.jpg)
+
+**Grass that grows.** Katarn's farm was a flat printed texture. Now a dense field of grass grows around the player (hundreds of blades per square metre nearby, thinning into the distance), rooted on the lumpy ground, lit like it, and moving in slow gusts of wind, with the ground underneath turned to dark turf. ([clip](../docs/screenshots/stage3-grass-katarn.mp4))
+
+![Katarn's farm: 1997 vs grass](../docs/screenshots/stage3-grass-katarn.jpg)
+
+**Screens and computer banks that are switched on.** Displays now glow with CRT scanlines, a slow rolling refresh band and a flicker, and the walls of computer banks blink their indicator lights, each at its own pace. ([clip](../docs/screenshots/stage3-procedural-screens.mp4))
+
+![Cargo ship computer wall and escape ship display: 1997 vs remaster](../docs/screenshots/stage3-procedural-screens.jpg)
+
+**A native Metal renderer.** The whole remaster now runs on Apple's Metal directly instead of OpenGL (which macOS translates to Metal anyway), with Apple's MetalFX upscaler built in: about 60 fps on a 7680x3240 ultrawide with every effect on, versus 53 for OpenGL with the upscaler and 39 without it. The OpenGL renderer stays as a fallback.
+
 
 **Procedural water.** The 1997 water was a flat, printed texture. Now every water surface is a fine mesh that a slow swell lifts and drops in 3D, with real ripples on top, mirroring the sky clouds where it's open and the room's own light where it's covered; walls, people and lights reflect in it too. Only the old texture's colour survives. ([clip](../docs/screenshots/stage3-water-barons.mp4))
 
@@ -195,6 +210,8 @@ Extract your own copy of the game into `gamedata/jk1/`. For the GOG installer: `
 ```sh
 scripts/run.sh
 ```
+
+`scripts/build.sh metal` builds the native Metal renderer (`OpenJKDF2-Metal.app`), and `scripts/make_launcher.sh` puts a double-click launcher on the Desktop that opens it.
 
 To see the remastered look, open the console in game (backtick) and type `remaster 1`. Colour grades live in `grade/`; the game reloads `grade/default.cube` live whenever it changes.
 

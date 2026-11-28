@@ -96,6 +96,25 @@ void gfx_AttribConst4f(int loc, float x, float y, float z, float w);
 void gfx_DrawIndexed16(gfxPrim p, int count, size_t byteOffset);   // 16-bit indices, bound index buffer
 void gfx_DrawArrays(gfxPrim p, int first, int count);
 
+// Slice 3: shader programs and their parameters. A program is loaded by base name
+// ("shaders/default" -> shaders/default_v.glsl + _f.glsl on OpenGL; a Metal backend loads its
+// own shader of the same name). Parameter locations are looked up by name once, then set with
+// OpenGL-style calls on the program in use.
+typedef uint32_t gfxProgram;
+gfxProgram gfx_ProgramLoad(const char* pathBase);   // 0 on failure (the log says why)
+void gfx_ProgramUse(gfxProgram p);
+void gfx_ProgramDelete(gfxProgram p);
+int gfx_UniformLocation(gfxProgram p, const char* name);   // -1 if the shader has no such parameter
+int gfx_AttribLocation(gfxProgram p, const char* name);
+void gfx_Uniform1i(int loc, int x);
+void gfx_Uniform1f(int loc, float x);
+void gfx_Uniform2f(int loc, float x, float y);
+void gfx_Uniform3f(int loc, float x, float y, float z);
+void gfx_Uniform4f(int loc, float x, float y, float z, float w);
+void gfx_Uniform3fv(int loc, int count, const float* v);
+void gfx_Uniform4fv(int loc, int count, const float* v);
+void gfx_UniformMatrix4fv(int loc, int count, int transpose, const float* m);
+
 #ifdef __cplusplus
 }
 #endif

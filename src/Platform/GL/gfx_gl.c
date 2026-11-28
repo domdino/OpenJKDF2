@@ -3,6 +3,9 @@
 #include "types.h"
 #include "SDL2_helper.h"   // OpenGL headers, as std3D.c gets them
 #include "Platform/gfx.h"
+#include "Platform/GL/shader_utils.h"
+#include <stdlib.h>
+#include <string.h>
 
 #ifndef GL_TEXTURE_MAX_ANISOTROPY_EXT
 #define GL_TEXTURE_MAX_ANISOTROPY_EXT 0x84FE
@@ -219,3 +222,44 @@ void gfx_DrawIndexed16(gfxPrim p, int count, size_t byteOffset)
 }
 
 void gfx_DrawArrays(gfxPrim p, int first, int count) { glDrawArrays(gfx_GlPrim(p), first, count); }
+
+// ---- slice 3: shader programs and parameters ---------------------------------------------
+
+gfxProgram gfx_ProgramLoad(const char* pathBase)
+{
+    char* vpath = (char*)malloc(strlen(pathBase) + 32);
+    char* fpath = (char*)malloc(strlen(pathBase) + 32);
+    strcpy(vpath, pathBase);
+    strcat(vpath, "_v.glsl");
+    strcpy(fpath, pathBase);
+    strcat(fpath, "_f.glsl");
+    GLuint vs = load_shader_file(vpath, GL_VERTEX_SHADER);
+    GLuint fs = vs ? load_shader_file(fpath, GL_FRAGMENT_SHADER) : 0;
+    free(vpath);
+    free(fpath);
+    if (!vs || !fs) return 0;
+    GLuint p = glCreateProgram();
+    glAttachShader(p, vs);
+    glAttachShader(p, fs);
+    glLinkProgram(p);
+    GLint ok = GL_FALSE;
+    glGetProgramiv(p, GL_LINK_STATUS, &ok);
+    if (!ok) {
+        print_log(p);
+        return 0;
+    }
+    return p;
+}
+
+void gfx_ProgramUse(gfxProgram p) { glUseProgram(p); }
+void gfx_ProgramDelete(gfxProgram p) { glDeleteProgram(p); }
+int gfx_UniformLocation(gfxProgram p, const char* name) { return glGetUniformLocation(p, name); }
+int gfx_AttribLocation(gfxProgram p, const char* name) { return glGetAttribLocation(p, name); }
+void gfx_Uniform1i(int loc, int x) { glUniform1i(loc, x); }
+void gfx_Uniform1f(int loc, float x) { glUniform1f(loc, x); }
+void gfx_Uniform2f(int loc, float x, float y) { glUniform2f(loc, x, y); }
+void gfx_Uniform3f(int loc, float x, float y, float z) { glUniform3f(loc, x, y, z); }
+void gfx_Uniform4f(int loc, float x, float y, float z, float w) { glUniform4f(loc, x, y, z, w); }
+void gfx_Uniform3fv(int loc, int count, const float* v) { glUniform3fv(loc, count, v); }
+void gfx_Uniform4fv(int loc, int count, const float* v) { glUniform4fv(loc, count, v); }
+void gfx_UniformMatrix4fv(int loc, int count, int transpose, const float* m) { glUniformMatrix4fv(loc, count, transpose ? GL_TRUE : GL_FALSE, m); }

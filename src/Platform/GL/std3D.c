@@ -572,42 +572,12 @@ void std3D_swapFramebuffers()
 
 GLuint std3D_loadProgram(const char* fpath_base)
 {
-    GLuint out;
-    GLint link_ok = GL_FALSE;
-    
-    char* tmp_vert = (char*)malloc(strlen(fpath_base) + 32);
-    char* tmp_frag = (char*)malloc(strlen(fpath_base) + 32);
-    
-    strcpy(tmp_vert, fpath_base);
-    strcat(tmp_vert, "_v.glsl");
-    
-    strcpy(tmp_frag, fpath_base);
-    strcat(tmp_frag, "_f.glsl");
-    
-    GLuint vs, fs;
-    if ((vs = load_shader_file(tmp_vert, GL_VERTEX_SHADER))   == 0) return 0;
-    if ((fs = load_shader_file(tmp_frag, GL_FRAGMENT_SHADER)) == 0) return 0;
-    
-    free(tmp_vert);
-    free(tmp_frag);
-    
-    out = glCreateProgram();
-    glAttachShader(out, vs);
-    glAttachShader(out, fs);
-    glLinkProgram(out);
-    glGetProgramiv(out, GL_LINK_STATUS, &link_ok);
-    if (!link_ok) 
-    {
-        print_log(out);
-        return 0;
-    }
-    
-    return out;
+    return gfx_ProgramLoad(fpath_base); // Added (remaster): graphics layer
 }
 
 GLint std3D_tryFindAttribute(GLuint program, const char* attribute_name)
 {
-    GLint out = glGetAttribLocation(program, attribute_name);
+    GLint out = gfx_AttribLocation(program, attribute_name); // Added (remaster): graphics layer
     if (out == -1) {
         stdPlatform_Printf("std3D: Could not bind attribute %s!\n", attribute_name);
     }
@@ -616,7 +586,7 @@ GLint std3D_tryFindAttribute(GLuint program, const char* attribute_name)
 
 GLint std3D_tryFindUniform(GLuint program, const char* uniform_name)
 {
-    GLint out = glGetUniformLocation(program, uniform_name);
+    GLint out = gfx_UniformLocation(program, uniform_name); // Added (remaster): graphics layer
     if (out == -1) {
         stdPlatform_Printf("std3D: Could not bind uniform %s!\n", uniform_name);
     }
@@ -955,14 +925,14 @@ void std3D_FreeResources()
 {
     std3D_PurgeEntireTextureCache();
 
-    glDeleteProgram(programDefault);
-    glDeleteProgram(programMenu);
+    gfx_ProgramDelete(programDefault);
+    gfx_ProgramDelete(programMenu);
     // Added (remaster): grading pass. The LUT is reloaded on next use.
-    glDeleteProgram(std3D_gradeStage.program);
-    glDeleteProgram(std3D_ssrStage.program); // Added (remaster)
-    glDeleteProgram(std3D_hazeStage.program);
-    glDeleteProgram(std3D_shaftStage.program);
-    glDeleteProgram(std3D_shaftSrcStage.program);
+    gfx_ProgramDelete(std3D_gradeStage.program);
+    gfx_ProgramDelete(std3D_ssrStage.program); // Added (remaster)
+    gfx_ProgramDelete(std3D_hazeStage.program);
+    gfx_ProgramDelete(std3D_shaftStage.program);
+    gfx_ProgramDelete(std3D_shaftSrcStage.program);
     if (std3D_gradeLutTex) gfx_TexDelete(std3D_gradeLutTex);
     std3D_gradeLutTex = 0;
     std3D_gradeLutSize = 0;
@@ -1055,16 +1025,16 @@ static void std3D_SkyUpdatePanorama(void)
     float sun[3];
     sithSky_GetSunDir(p, sun);
     double t = (double)SDL_GetTicksNS() / 1e9;
-    glUseProgram(std3D_skyStage.program);
-    glUniform1i(std3D_skyU_shape, 3);
-    glUniform1i(std3D_skyU_detail, 4);
-    glUniform3fv(std3D_skyU_sunDir, 1, sun);
-    glUniform3f(std3D_skyU_sunCol, p->sunColor[0] * p->sunIntensity, p->sunColor[1] * p->sunIntensity, p->sunColor[2] * p->sunIntensity);
-    glUniform3fv(std3D_skyU_ambTop, 1, p->ambientTop);
-    glUniform3fv(std3D_skyU_ambBottom, 1, p->ambientBottom);
-    glUniform3fv(std3D_skyU_horizon, 1, p->horizon);
-    glUniform4f(std3D_skyU_layer, p->cloudBase, p->cloudTop, sithSky_GetCoverage(p), p->density);
-    glUniform2f(std3D_skyU_wind, (float)fmod(t * p->wind, 360.0), (float)fmod(t * p->wind * 0.35, 360.0));
+    gfx_ProgramUse(std3D_skyStage.program);
+    gfx_Uniform1i(std3D_skyU_shape, 3);
+    gfx_Uniform1i(std3D_skyU_detail, 4);
+    gfx_Uniform3fv(std3D_skyU_sunDir, 1, sun);
+    gfx_Uniform3f(std3D_skyU_sunCol, p->sunColor[0] * p->sunIntensity, p->sunColor[1] * p->sunIntensity, p->sunColor[2] * p->sunIntensity);
+    gfx_Uniform3fv(std3D_skyU_ambTop, 1, p->ambientTop);
+    gfx_Uniform3fv(std3D_skyU_ambBottom, 1, p->ambientBottom);
+    gfx_Uniform3fv(std3D_skyU_horizon, 1, p->horizon);
+    gfx_Uniform4f(std3D_skyU_layer, p->cloudBase, p->cloudTop, sithSky_GetCoverage(p), p->density);
+    gfx_Uniform2f(std3D_skyU_wind, (float)fmod(t * p->wind, 360.0), (float)fmod(t * p->wind * 0.35, 360.0));
     gfx_TexBind3D(3, std3D_skyShapeTex);
     gfx_TexBind3D(4, std3D_skyDetailTex);
     gfx_TexUnit(0);
@@ -1355,18 +1325,18 @@ static void std3D_SkinDraw(D3DVERTEX* vertexes, rdTri* tris, int numTris)
     glDisable(GL_CULL_FACE);
     glDepthFunc(GL_LESS);
     glDepthMask(GL_TRUE);
-    glUniform1i(uniform_blend_mode, D3DBLEND_ONE);
+    gfx_Uniform1i(uniform_blend_mode, D3DBLEND_ONE);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glUniform1i(uniform_sky, 0);
-    glUniform1i(uniform_model, 0);
-    glUniform1i(uniform_saberBlade, 0);
-    glUniform1i(uniform_saberRgbEnabled, 0);
-    glUniform1i(uniform_worldSpace, 1);
-    glUniform3f(uniform_skinCam, rdCamera_g_camMatrix.scale.x, rdCamera_g_camMatrix.scale.y, rdCamera_g_camMatrix.scale.z);
-    glUniform1f(uniform_skinFar, rdCamera_g_pCurCamera->pClipFrustum->farPlane);
-    glUniform3fv(uniform_skyWX, 1, &std3D_skyWorldAxes[0]);
-    glUniform3fv(uniform_skyWY, 1, &std3D_skyWorldAxes[3]);
-    glUniform3fv(uniform_skyWZ, 1, &std3D_skyWorldAxes[6]);
+    gfx_Uniform1i(uniform_sky, 0);
+    gfx_Uniform1i(uniform_model, 0);
+    gfx_Uniform1i(uniform_saberBlade, 0);
+    gfx_Uniform1i(uniform_saberRgbEnabled, 0);
+    gfx_Uniform1i(uniform_worldSpace, 1);
+    gfx_Uniform3f(uniform_skinCam, rdCamera_g_camMatrix.scale.x, rdCamera_g_camMatrix.scale.y, rdCamera_g_camMatrix.scale.z);
+    gfx_Uniform1f(uniform_skinFar, rdCamera_g_pCurCamera->pClipFrustum->farPlane);
+    gfx_Uniform3fv(uniform_skyWX, 1, &std3D_skyWorldAxes[0]);
+    gfx_Uniform3fv(uniform_skyWY, 1, &std3D_skyWorldAxes[3]);
+    gfx_Uniform3fv(uniform_skyWZ, 1, &std3D_skyWorldAxes[6]);
 
     gfx_AttribEnable(attribute_v_color, 0);
     gfx_AttribEnable(attribute_v_light, 0);
@@ -1399,7 +1369,7 @@ static void std3D_SkinDraw(D3DVERTEX* vertexes, rdTri* tris, int numTris)
     // normal per corner carried in the depth, glow and light-map slots (unused by rocks).
     if (std3D_rockVbo && jkPlayer_bTerrainSkin && attribute_v_invz >= 0 && attribute_v_glow >= 0 && attribute_v_lmSurf >= 0) {
         const GLsizei st = 11 * sizeof(float);
-        glUniform1i(uniform_worldSpace, 2);
+        gfx_Uniform1i(uniform_worldSpace, 2);
         gfx_BufBind(GFX_BUF_VERTEX, std3D_rockVbo);
         gfx_VertexAttrib(attribute_coord3d, 3, GFX_ATTR_FLOAT, 0, st, (size_t)(0));
         gfx_VertexAttrib(attribute_v_uv, 2, GFX_ATTR_FLOAT, 0, st, (size_t)((3 * sizeof(float))));
@@ -1423,7 +1393,7 @@ static void std3D_SkinDraw(D3DVERTEX* vertexes, rdTri* tris, int numTris)
     for (int k = 0; k < numVis; k++)
         std3D_skinVisIdx[std3D_skinVis[k].surf] = 0;
 
-    glUniform1i(uniform_worldSpace, 0);
+    gfx_Uniform1i(uniform_worldSpace, 0);
     gfx_BufBind(GFX_BUF_VERTEX, world_vbo_all);
     gfx_VertexAttrib(attribute_coord3d, 3, GFX_ATTR_FLOAT, 0, sizeof(D3DVERTEX), (size_t)(offsetof(D3DVERTEX, x)));
     gfx_VertexAttrib(attribute_v_uv, 2, GFX_ATTR_FLOAT, 0, sizeof(D3DVERTEX), (size_t)(offsetof(D3DVERTEX, tu)));
@@ -1877,7 +1847,7 @@ static void std3D_PresentSWWorld(void)
     glCullFace(GL_FRONT);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDepthFunc(GL_ALWAYS);
-    glUseProgram(programMenu);
+    gfx_ProgramUse(programMenu);
 
     // Full-window quad sampling the entire world texture, same tv convention as the menu present
     // (screen top y=0 -> tv=0), so the top-down 8bpp buffer renders upright.
@@ -1898,8 +1868,8 @@ static void std3D_PresentSWWorld(void)
     gfx_TexBind(0, std3D_swWorldTexId);
     gfx_TexBind(1, displaypal_texture);
     gfx_TexUnit(0);
-    glUniform1i(programMenu_uniform_tex, 0);
-    glUniform1i(programMenu_uniform_displayPalette, 1);
+    gfx_Uniform1i(programMenu_uniform_tex, 0);
+    gfx_Uniform1i(programMenu_uniform_displayPalette, 1);
 
     gfx_BufBind(GFX_BUF_VERTEX, menu_vbo_all);
     gfx_BufData(GFX_BUF_VERTEX, 4 * sizeof(D3DVERTEX), GL_tmpVertices, GFX_STREAM);
@@ -1920,7 +1890,7 @@ static void std3D_PresentSWWorld(void)
             0, 0, 1, 0,
             -(width / 2) * scaleX, (height / 2) * scaleY, -1, 1
         };
-        glUniformMatrix4fv(programMenu_uniform_mvp, 1, GL_FALSE, d3dmat);
+        gfx_UniformMatrix4fv(programMenu_uniform_mvp, 1, GL_FALSE, d3dmat);
         glViewport(0, 0, width, height);
     }
 
@@ -2010,15 +1980,15 @@ static void std3D_DrawCutsceneHD(float x, float y, float w, float h)
         -(width / 2) * scaleX, (height / 2) * scaleY, -1, 1
     };
 
-    glUseProgram(std3D_uiProgram.program);
+    gfx_ProgramUse(std3D_uiProgram.program);
     glViewport(0, 0, Window_xSize, Window_ySize);
     glBlendFunc(GL_ONE, GL_ZERO);
-    glUniformMatrix4fv(std3D_uiProgram.uniform_mvp, 1, GL_FALSE, d3dmat);
-    glUniform2f(std3D_uiProgram.uniform_iResolution, width, height);
-    glUniform1f(std3D_uiProgram.uniform_param1, 0.0);
-    glUniform1f(std3D_uiProgram.uniform_param2, 1.0);
-    glUniform1f(std3D_uiProgram.uniform_param3, jkPlayer_gamma);
-    glUniform1i(std3D_uiProgram.uniform_tex, 0);
+    gfx_UniformMatrix4fv(std3D_uiProgram.uniform_mvp, 1, GL_FALSE, d3dmat);
+    gfx_Uniform2f(std3D_uiProgram.uniform_iResolution, width, height);
+    gfx_Uniform1f(std3D_uiProgram.uniform_param1, 0.0);
+    gfx_Uniform1f(std3D_uiProgram.uniform_param2, 1.0);
+    gfx_Uniform1f(std3D_uiProgram.uniform_param3, jkPlayer_gamma);
+    gfx_Uniform1i(std3D_uiProgram.uniform_tex, 0);
     gfx_TexBind(0, std3D_cutsceneTex);
 
     gfx_BufBind(GFX_BUF_VERTEX, menu_vbo_all);
@@ -2037,7 +2007,7 @@ static void std3D_DrawCutsceneHD(float x, float y, float w, float h)
     gfx_AttribEnable(std3D_uiProgram.attribute_v_uv, 0);
 
     gfx_TexBindActive(blank_tex);
-    glUseProgram(programMenu);
+    gfx_ProgramUse(programMenu);
 }
 
 void std3D_DrawMenu()
@@ -2062,7 +2032,7 @@ void std3D_DrawMenu()
     glCullFace(GL_FRONT);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDepthFunc(GL_ALWAYS);
-    glUseProgram(programMenu);
+    gfx_ProgramUse(programMenu);
     
     float menu_w, menu_h, menu_u, menu_v, menu_x;
     menu_w = (double)Window_xSize;
@@ -2307,8 +2277,8 @@ void std3D_DrawMenu()
     gfx_TexBind(1, displaypal_texture);
 
     gfx_TexUnit(0);
-    glUniform1i(programMenu_uniform_tex, 0);
-    glUniform1i(programMenu_uniform_displayPalette, 1);
+    gfx_Uniform1i(programMenu_uniform_tex, 0);
+    gfx_Uniform1i(programMenu_uniform_displayPalette, 1);
 
     D3DVERTEX* vertexes = GL_tmpVertices;
 
@@ -2344,7 +2314,7 @@ void std3D_DrawMenu()
        -(width/2)*scaleX,  (height/2)*scaleY,     -1,      1  // pos
     };
     
-    glUniformMatrix4fv(programMenu_uniform_mvp, 1, GL_FALSE, d3dmat);
+    gfx_UniformMatrix4fv(programMenu_uniform_mvp, 1, GL_FALSE, d3dmat);
     glViewport(0, 0, width, height);
 
     }
@@ -2389,7 +2359,7 @@ void std3D_DrawMapOverlay()
     glCullFace(GL_FRONT);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glDepthFunc(GL_ALWAYS);
-    glUseProgram(programMenu);
+    gfx_ProgramUse(programMenu);
     
     float menu_w = (double)Window_xSize;
     float menu_h = (double)Window_ySize;
@@ -2421,8 +2391,8 @@ void std3D_DrawMapOverlay()
     gfx_TexBind(1, displaypal_texture);
 
     gfx_TexUnit(0);
-    glUniform1i(programMenu_uniform_tex, 0);
-    glUniform1i(programMenu_uniform_displayPalette, 1);
+    gfx_Uniform1i(programMenu_uniform_tex, 0);
+    gfx_Uniform1i(programMenu_uniform_displayPalette, 1);
 
     D3DVERTEX* vertexes = GL_tmpVertices;
     gfx_BufBind(GFX_BUF_VERTEX, menu_vbo_all);
@@ -2456,7 +2426,7 @@ void std3D_DrawMapOverlay()
        -(width/2)*scaleX,  (height/2)*scaleY,     -1,      1  // pos
     };
     
-    glUniformMatrix4fv(programMenu_uniform_mvp, 1, GL_FALSE, d3dmat);
+    gfx_UniformMatrix4fv(programMenu_uniform_mvp, 1, GL_FALSE, d3dmat);
     glViewport(0, 0, width, height);
 
     }
@@ -2762,7 +2732,7 @@ void std3D_DrawUIRenderList()
     glCullFace(GL_FRONT);
     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     glDepthFunc(GL_ALWAYS);
-    glUseProgram(std3D_uiProgram.program); // TODO: simpler shader
+    gfx_ProgramUse(std3D_uiProgram.program); // TODO: simpler shader
     
     last_ui_tex = 0;
     last_ui_flags = -1;
@@ -2802,9 +2772,9 @@ void std3D_DrawUIRenderList()
     float shift_add_x = 0;
     float shift_add_y = 0;
     
-    glUniform1i(std3D_uiProgram.uniform_tex, 0);
-    glUniform1i(std3D_uiProgram.uniform_tex2, 1);
-    glUniform1i(std3D_uiProgram.uniform_tex3, 2);
+    gfx_Uniform1i(std3D_uiProgram.uniform_tex, 0);
+    gfx_Uniform1i(std3D_uiProgram.uniform_tex2, 1);
+    gfx_Uniform1i(std3D_uiProgram.uniform_tex3, 2);
 
     gfx_TexBind(0, blank_tex_white);
     
@@ -2817,16 +2787,16 @@ void std3D_DrawUIRenderList()
        -(width/2)*scaleX,  (height/2)*scaleY,     -1,      1  // pos
     };
     
-    glUniformMatrix4fv(std3D_uiProgram.uniform_mvp, 1, GL_FALSE, d3dmat);
+    gfx_UniformMatrix4fv(std3D_uiProgram.uniform_mvp, 1, GL_FALSE, d3dmat);
     glViewport(0, 0, width, height);
-    glUniform2f(std3D_uiProgram.uniform_iResolution, internalWidth, internalHeight);
+    gfx_Uniform2f(std3D_uiProgram.uniform_iResolution, internalWidth, internalHeight);
 
     float param1 = 1.0;
     float param2 = 1.0;
 
-    glUniform1f(std3D_uiProgram.uniform_param1, param1);
-    glUniform1f(std3D_uiProgram.uniform_param2, param2);
-    glUniform1f(std3D_uiProgram.uniform_param3, jkPlayer_gamma);
+    gfx_Uniform1f(std3D_uiProgram.uniform_param1, param1);
+    gfx_Uniform1f(std3D_uiProgram.uniform_param2, param2);
+    gfx_Uniform1f(std3D_uiProgram.uniform_param3, jkPlayer_gamma);
     
     }
 
@@ -2870,10 +2840,10 @@ void std3D_DrawUIRenderList()
         gfx_TexBindActive(tex_id);
 
     if (tris[0].flags) {
-        glUniform1f(std3D_uiProgram.uniform_param1, 1.0);
+        gfx_Uniform1f(std3D_uiProgram.uniform_param1, 1.0);
     }
     else {
-        glUniform1f(std3D_uiProgram.uniform_param1, 0.0);
+        gfx_Uniform1f(std3D_uiProgram.uniform_param1, 0.0);
     }
     
     for (int j = 0; j < GL_tmpUITrisAmt; j++)
@@ -2901,10 +2871,10 @@ void std3D_DrawUIRenderList()
                 gfx_TexBindActive(tex_id);
 
             if (tris[j].flags) {
-                glUniform1f(std3D_uiProgram.uniform_param1, 1.0);
+                gfx_Uniform1f(std3D_uiProgram.uniform_param1, 1.0);
             }
             else {
-                glUniform1f(std3D_uiProgram.uniform_param1, 0.0);
+                gfx_Uniform1f(std3D_uiProgram.uniform_param1, 0.0);
             }
             
             last_ui_tex = tris[j].texture;
@@ -2953,7 +2923,7 @@ void std3D_DrawSimpleTex(std3DSimpleTexStage* pStage, std3DIntermediateFbo* pFbo
 {
     glBindFramebuffer(GL_FRAMEBUFFER, pFbo->fbo);
     glDepthFunc(GL_ALWAYS);
-    glUseProgram(pStage->program);
+    gfx_ProgramUse(pStage->program);
     
     float menu_w, menu_h, menu_u, menu_v, menu_x;
     menu_w = (double)pFbo->w;
@@ -3023,9 +2993,9 @@ void std3D_DrawSimpleTex(std3DSimpleTexStage* pStage, std3DIntermediateFbo* pFbo
 
     D3DVERTEX* vertexes = GL_tmpVertices;
     
-    glUniform1i(pStage->uniform_tex, 0);
-    glUniform1i(pStage->uniform_tex2, 1);
-    glUniform1i(pStage->uniform_tex3, 2);
+    gfx_Uniform1i(pStage->uniform_tex, 0);
+    gfx_Uniform1i(pStage->uniform_tex2, 1);
+    gfx_Uniform1i(pStage->uniform_tex3, 2);
     
     {
 
@@ -3045,13 +3015,13 @@ void std3D_DrawSimpleTex(std3DSimpleTexStage* pStage, std3DIntermediateFbo* pFbo
        -(width/2)*scaleX,  (height/2)*scaleY,     -1,      1  // pos
     };
     
-    glUniformMatrix4fv(pStage->uniform_mvp, 1, GL_FALSE, d3dmat);
+    gfx_UniformMatrix4fv(pStage->uniform_mvp, 1, GL_FALSE, d3dmat);
     glViewport(0, 0, width, height);
-    glUniform2f(pStage->uniform_iResolution, pFbo->iw, pFbo->ih);
+    gfx_Uniform2f(pStage->uniform_iResolution, pFbo->iw, pFbo->ih);
 
-    glUniform1f(pStage->uniform_param1, param1);
-    glUniform1f(pStage->uniform_param2, param2);
-    glUniform1f(pStage->uniform_param3, param3);
+    gfx_Uniform1f(pStage->uniform_param1, param1);
+    gfx_Uniform1f(pStage->uniform_param2, param2);
+    gfx_Uniform1f(pStage->uniform_param3, param3);
 
     }
     
@@ -3329,14 +3299,14 @@ void std3D_DrawSceneFbo()
     // Added (remaster): screen-space reflections, added on top of the composited scene.
     if (std3D_ReflectionsActive() && std3D_ssrHaveCamera && std3D_ssrStage.program && !jkGuiBuildMulti_bRendering)
     {
-        glUseProgram(std3D_ssrStage.program);
-        glUniform4fv(std3D_ssrUniformProj, 1, std3D_ssrProj);
-        glUniform4fv(std3D_ssrUniformScreen, 1, std3D_ssrScreen);
-        glUniform3fv(std3D_ssrUniformUpCam, 1, std3D_ssrUpCam);
-        glUniform1f(std3D_ssrUniformWetness, jkPlayer_wetness);
-        glUniform1f(std3D_ssrUniformStrength, jkPlayer_reflectionStrength);
-        glUniform1f(std3D_ssrUniformRoughness, jkPlayer_reflectionRoughness);
-        glUniform1i(std3D_ssrUniformTexMat, 5);
+        gfx_ProgramUse(std3D_ssrStage.program);
+        gfx_Uniform4fv(std3D_ssrUniformProj, 1, std3D_ssrProj);
+        gfx_Uniform4fv(std3D_ssrUniformScreen, 1, std3D_ssrScreen);
+        gfx_Uniform3fv(std3D_ssrUniformUpCam, 1, std3D_ssrUpCam);
+        gfx_Uniform1f(std3D_ssrUniformWetness, jkPlayer_wetness);
+        gfx_Uniform1f(std3D_ssrUniformStrength, jkPlayer_reflectionStrength);
+        gfx_Uniform1f(std3D_ssrUniformRoughness, jkPlayer_reflectionRoughness);
+        gfx_Uniform1i(std3D_ssrUniformTexMat, 5);
         gfx_TexBind(5, std3D_pFb->tex5);
         gfx_TexUnit(0);
         glBlendFunc(GL_ONE, GL_ONE);
@@ -3369,40 +3339,40 @@ void std3D_DrawSceneFbo()
                 }
             }
             gfx_TexBindActive3D(0);
-            glUseProgram(std3D_fogStage.program);
+            gfx_ProgramUse(std3D_fogStage.program);
             for (int k = 0; k < 2; k++)
             {
                 gfx_TexUnit(6 + k);
                 gfx_TexBindActive3D(std3D_fogTex[k]);
-                glUniform1i(std3D_fogU[FOGU_FINE + k], 6 + k);
+                gfx_Uniform1i(std3D_fogU[FOGU_FINE + k], 6 + k);
                 float sp = g[k]->spacing;
-                glUniform3f(std3D_fogU[FOGU_FORIGIN + 2 * k], (g[k]->origin[0] - 0.5f) * sp, (g[k]->origin[1] - 0.5f) * sp, (g[k]->origin[2] - 0.5f) * sp);
-                glUniform3f(std3D_fogU[FOGU_FSIZE + 2 * k], g[k]->dims[0] * sp, g[k]->dims[1] * sp, g[k]->dims[2] * sp);
+                gfx_Uniform3f(std3D_fogU[FOGU_FORIGIN + 2 * k], (g[k]->origin[0] - 0.5f) * sp, (g[k]->origin[1] - 0.5f) * sp, (g[k]->origin[2] - 0.5f) * sp);
+                gfx_Uniform3f(std3D_fogU[FOGU_FSIZE + 2 * k], g[k]->dims[0] * sp, g[k]->dims[1] * sp, g[k]->dims[2] * sp);
             }
             gfx_TexUnit(0);
-            glUniform4fv(std3D_fogU[FOGU_PROJ], 1, std3D_ssrProj);
-            glUniform4fv(std3D_fogU[FOGU_SCREEN], 1, std3D_ssrScreen);
-            glUniform3fv(std3D_fogU[FOGU_WX], 1, &std3D_skyWorldAxes[0]);
-            glUniform3fv(std3D_fogU[FOGU_WY], 1, &std3D_skyWorldAxes[3]);
-            glUniform3fv(std3D_fogU[FOGU_WZ], 1, &std3D_skyWorldAxes[6]);
-            glUniform3fv(std3D_fogU[FOGU_CAM], 1, std3D_fogCamPos);
-            glUniform4f(std3D_fogU[FOGU_FOG], jkPlayer_fogDensity, jkPlayer_fogGain, jkPlayer_fogMaxDist, (float)(SDL_GetTicks() % 1000000) / 1000.0f);
-            glUniform4f(std3D_fogU[FOGU_FOG2], jkPlayer_fogNoise, 0.6f, 3.0f, 32.0f);
+            gfx_Uniform4fv(std3D_fogU[FOGU_PROJ], 1, std3D_ssrProj);
+            gfx_Uniform4fv(std3D_fogU[FOGU_SCREEN], 1, std3D_ssrScreen);
+            gfx_Uniform3fv(std3D_fogU[FOGU_WX], 1, &std3D_skyWorldAxes[0]);
+            gfx_Uniform3fv(std3D_fogU[FOGU_WY], 1, &std3D_skyWorldAxes[3]);
+            gfx_Uniform3fv(std3D_fogU[FOGU_WZ], 1, &std3D_skyWorldAxes[6]);
+            gfx_Uniform3fv(std3D_fogU[FOGU_CAM], 1, std3D_fogCamPos);
+            gfx_Uniform4f(std3D_fogU[FOGU_FOG], jkPlayer_fogDensity, jkPlayer_fogGain, jkPlayer_fogMaxDist, (float)(SDL_GetTicks() % 1000000) / 1000.0f);
+            gfx_Uniform4f(std3D_fogU[FOGU_FOG2], jkPlayer_fogNoise, 0.6f, 3.0f, 32.0f);
             {
                 float hd, hz, hf;
                 sithAtmos_GetHeightFog(&hd, &hz, &hf);
-                glUniform4f(std3D_fogU[FOGU_HFOG], hd * jkPlayer_heightFog, hz, hf, 0.0f);
+                gfx_Uniform4f(std3D_fogU[FOGU_HFOG], hd * jkPlayer_heightFog, hz, hf, 0.0f);
                 // Hand-placed fog volumes near the camera.
                 float vc[SITHATMOS_MAX_SHADER_VOLUMES * 4], vs[SITHATMOS_MAX_SHADER_VOLUMES * 4];
                 float vp[SITHATMOS_MAX_SHADER_VOLUMES * 4], vt[SITHATMOS_MAX_SHADER_VOLUMES * 4];
                 int nv = jkPlayer_fogVolumes ? sithAtmos_GetVolumes(&cam, vc, vs, vp, vt, SITHATMOS_MAX_SHADER_VOLUMES) : 0;
-                glUniform1i(std3D_fogU[FOGU_NVOL], nv);
-                { float m[3]; std3D_ScreenTintMul(m); glUniform3fv(std3D_fogU[FOGU_STINT], 1, m); } // the screen tint, on the fog too
+                gfx_Uniform1i(std3D_fogU[FOGU_NVOL], nv);
+                { float m[3]; std3D_ScreenTintMul(m); gfx_Uniform3fv(std3D_fogU[FOGU_STINT], 1, m); } // the screen tint, on the fog too
                 if (nv) {
-                    glUniform4fv(std3D_fogU[FOGU_VCENTER], nv, vc);
-                    glUniform4fv(std3D_fogU[FOGU_VSIZE], nv, vs);
-                    glUniform4fv(std3D_fogU[FOGU_VPARAMS], nv, vp);
-                    glUniform4fv(std3D_fogU[FOGU_VTINT], nv, vt);
+                    gfx_Uniform4fv(std3D_fogU[FOGU_VCENTER], nv, vc);
+                    gfx_Uniform4fv(std3D_fogU[FOGU_VSIZE], nv, vs);
+                    gfx_Uniform4fv(std3D_fogU[FOGU_VPARAMS], nv, vp);
+                    gfx_Uniform4fv(std3D_fogU[FOGU_VTINT], nv, vt);
                 }
             }
             glBlendFunc(GL_ONE, GL_SRC_ALPHA);
@@ -3451,21 +3421,21 @@ void std3D_DrawSceneFbo()
                 }
                 if (ns)
                 {
-                    glUseProgram(std3D_smokeStage.program);
+                    gfx_ProgramUse(std3D_smokeStage.program);
                     for (int k = 0; k < 2; k++)
                     {
                         float sp = g[k]->spacing;
-                        glUniform1i(std3D_smokeU[SMU_FINE + k], 6 + k);
-                        glUniform3f(std3D_smokeU[SMU_FORIGIN + 2 * k], (g[k]->origin[0] - 0.5f) * sp, (g[k]->origin[1] - 0.5f) * sp, (g[k]->origin[2] - 0.5f) * sp);
-                        glUniform3f(std3D_smokeU[SMU_FSIZE + 2 * k], g[k]->dims[0] * sp, g[k]->dims[1] * sp, g[k]->dims[2] * sp);
+                        gfx_Uniform1i(std3D_smokeU[SMU_FINE + k], 6 + k);
+                        gfx_Uniform3f(std3D_smokeU[SMU_FORIGIN + 2 * k], (g[k]->origin[0] - 0.5f) * sp, (g[k]->origin[1] - 0.5f) * sp, (g[k]->origin[2] - 0.5f) * sp);
+                        gfx_Uniform3f(std3D_smokeU[SMU_FSIZE + 2 * k], g[k]->dims[0] * sp, g[k]->dims[1] * sp, g[k]->dims[2] * sp);
                     }
-                    glUniform1i(std3D_smokeU[SMU_NUM], ns);
-                    glUniform4fv(std3D_smokeU[SMU_SCREEN], ns, scr);
-                    glUniform4fv(std3D_smokeU[SMU_WORLD], ns, wld);
-                    glUniform4fv(std3D_smokeU[SMU_LOOK], ns, look);
-                    glUniform4fv(std3D_smokeU[SMU_MISC], ns, misc);
-                    glUniform1f(std3D_smokeU[SMU_ASPECT], std3D_ssrScreen[0] / std3D_ssrScreen[1]);
-                    glUniform1f(std3D_smokeU[SMU_TIME], tsec);
+                    gfx_Uniform1i(std3D_smokeU[SMU_NUM], ns);
+                    gfx_Uniform4fv(std3D_smokeU[SMU_SCREEN], ns, scr);
+                    gfx_Uniform4fv(std3D_smokeU[SMU_WORLD], ns, wld);
+                    gfx_Uniform4fv(std3D_smokeU[SMU_LOOK], ns, look);
+                    gfx_Uniform4fv(std3D_smokeU[SMU_MISC], ns, misc);
+                    gfx_Uniform1f(std3D_smokeU[SMU_ASPECT], std3D_ssrScreen[0] / std3D_ssrScreen[1]);
+                    gfx_Uniform1f(std3D_smokeU[SMU_TIME], tsec);
                     glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
                     std3D_DrawSimpleTex(&std3D_smokeStage, pOut, std3D_pFb->tex4, 0, 0, 0.0, 0.0, 0.0, 0);
                 }
@@ -3541,15 +3511,15 @@ void std3D_DrawSceneFbo()
         }
         if (n)
         {
-            glUseProgram(std3D_shaftStage.program);
-            glUniform1i(std3D_shaftUniformNum, n);
-            glUniform4fv(std3D_shaftUniformPos, n, aPos);
-            glUniform4fv(std3D_shaftUniformCol, n, aCol);
+            gfx_ProgramUse(std3D_shaftStage.program);
+            gfx_Uniform1i(std3D_shaftUniformNum, n);
+            gfx_Uniform4fv(std3D_shaftUniformPos, n, aPos);
+            gfx_Uniform4fv(std3D_shaftUniformCol, n, aCol);
             // Pack glow, scene brightness and open sky at quarter resolution, march the rays at
             // half resolution from that, then blend them up onto the scene (bilinear).
             glDisable(GL_BLEND);
             std3D_DrawSimpleTex(&std3D_shaftSrcStage, &std3D_pFb->shaftSrc, std3D_pFb->tex1, std3D_pFb->tex4, std3D_pFb->tex0, 0.0, 0.0, 0.0, 0);
-            glUseProgram(std3D_shaftStage.program);
+            gfx_ProgramUse(std3D_shaftStage.program);
             glBindFramebuffer(GL_FRAMEBUFFER, std3D_pFb->shaft.fbo);
             glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
             glClear(GL_COLOR_BUFFER_BIT);
@@ -3604,13 +3574,13 @@ void std3D_DrawSceneFbo()
     if (draw_grade)
     {
         std3D_GradeUpdateLut();
-        glUseProgram(std3D_gradeStage.program);
+        gfx_ProgramUse(std3D_gradeStage.program);
         gfx_TexBind3D(3, std3D_gradeLutSize ? std3D_gradeLutTex : 0);
         gfx_TexUnit(0);
-        glUniform1i(std3D_gradeUniformLut, 3);
-        glUniform1f(std3D_gradeUniformLutSize, (float)std3D_gradeLutSize);
-        glUniform3fv(std3D_gradeUniformDomainMin, 1, std3D_gradeLutDomainMin);
-        glUniform3fv(std3D_gradeUniformDomainMax, 1, std3D_gradeLutDomainMax);
+        gfx_Uniform1i(std3D_gradeUniformLut, 3);
+        gfx_Uniform1f(std3D_gradeUniformLutSize, (float)std3D_gradeLutSize);
+        gfx_Uniform3fv(std3D_gradeUniformDomainMin, 1, std3D_gradeLutDomainMin);
+        gfx_Uniform3fv(std3D_gradeUniformDomainMax, 1, std3D_gradeLutDomainMax);
 
         glDisable(GL_BLEND);
         std3DIntermediateFbo* pGradeOut = &std3D_pFb->window;
@@ -3655,8 +3625,8 @@ void std3D_DoTex(rdDDrawSurface* tex, rdTri* tri, int tris_left)
         gfx_TexBindActive(blank_tex); // displace
 
         gfx_TexBind(0, blank_tex_white);
-        glUniform1i(uniform_tex_mode, TEX_MODE_TEST);
-        glUniform1i(uniform_blend_mode, 2);
+        gfx_Uniform1i(uniform_tex_mode, TEX_MODE_TEST);
+        gfx_Uniform1i(uniform_blend_mode, 2);
         return;
     }
     int tex_id = tex->texture_id;
@@ -3677,7 +3647,7 @@ void std3D_DoTex(rdDDrawSurface* tex, rdTri* tri, int tris_left)
 
         // HACK
         if (tri[0].flags & 0x600) {
-            //glUniform1i(uniform_blend_mode, 6);
+            //gfx_Uniform1i(uniform_blend_mode, 6);
             //last_flags |= 0x200;
         }
 
@@ -3701,31 +3671,31 @@ void std3D_DoTex(rdDDrawSurface* tex, rdTri* tri, int tris_left)
     // Added (remaster): material maps (ORM, normal), when the HD pack provides them.
     gfx_TexBind(5, tex->orm_texture_id ? tex->orm_texture_id : blank_tex);
     gfx_TexBind(6, tex->normal_texture_id ? tex->normal_texture_id : blank_tex);
-    glUniform1i(uniform_hasOrm, tex->orm_texture_id != 0);
-    glUniform1i(uniform_hasNormal, tex->normal_texture_id != 0);
-    glUniform1i(uniform_surfFx, tex->surf_fx > 0 ? tex->surf_fx : 0);
+    gfx_Uniform1i(uniform_hasOrm, tex->orm_texture_id != 0);
+    gfx_Uniform1i(uniform_hasNormal, tex->normal_texture_id != 0);
+    gfx_Uniform1i(uniform_surfFx, tex->surf_fx > 0 ? tex->surf_fx : 0);
     gfx_TexUnit(4);
     //if (tex->emissive_factor[0] != 0.0 || tex->emissive_factor[1] != 0.0 || tex->emissive_factor[2] != 0.0)
     //    stdPlatform_Printf("%f %f %f\n", tex->emissive_factor[0], tex->emissive_factor[1], tex->emissive_factor[2]);
     float emissive_mult = (jkPlayer_enableBloom ? 1.0 : 5.0);
-    glUniform3f(uniform_emissiveFactor, tex->emissive_factor[0] * emissive_mult, tex->emissive_factor[1] * emissive_mult, tex->emissive_factor[2] * emissive_mult);
-    glUniform4f(uniform_albedoFactor, tex->albedo_factor[0], tex->albedo_factor[1], tex->albedo_factor[2], tex->albedo_factor[3]);
+    gfx_Uniform3f(uniform_emissiveFactor, tex->emissive_factor[0] * emissive_mult, tex->emissive_factor[1] * emissive_mult, tex->emissive_factor[2] * emissive_mult);
+    gfx_Uniform4f(uniform_albedoFactor, tex->albedo_factor[0], tex->albedo_factor[1], tex->albedo_factor[2], tex->albedo_factor[3]);
     if (tex->displacement_factor) {
         //printf("%f\n", tex->displacement_factor);
         //tex->displacement_factor = -0.4;
     }
-    glUniform1f(uniform_displacement_factor, tex->displacement_factor);
+    gfx_Uniform1f(uniform_displacement_factor, tex->displacement_factor);
     gfx_TexUnit(0);
 
     if (!jkPlayer_enableTextureFilter)
-        glUniform1i(uniform_tex_mode, tex->is_16bit ? TEX_MODE_16BPP : TEX_MODE_WORLDPAL);
+        gfx_Uniform1i(uniform_tex_mode, tex->is_16bit ? TEX_MODE_16BPP : TEX_MODE_WORLDPAL);
     else
-        glUniform1i(uniform_tex_mode, tex->is_16bit ? TEX_MODE_BILINEAR_16BPP : TEX_MODE_BILINEAR);
+        gfx_Uniform1i(uniform_tex_mode, tex->is_16bit ? TEX_MODE_BILINEAR_16BPP : TEX_MODE_BILINEAR);
     
      gfx_TexUnit(0);
 
     if (tex_id == 0)
-        glUniform1i(uniform_tex_mode, TEX_MODE_TEST);
+        gfx_Uniform1i(uniform_tex_mode, TEX_MODE_TEST);
 }
 
 void std3D_DrawRenderList()
@@ -3734,7 +3704,7 @@ void std3D_DrawRenderList()
 
     //printf("Draw render list\n");
     glBindFramebuffer(GL_FRAMEBUFFER, std3D_pFb->fbo);
-    glUseProgram(programDefault);
+    gfx_ProgramUse(programDefault);
 
     std3D_SetSceneDrawBuffers();
     
@@ -3812,21 +3782,21 @@ void std3D_DrawRenderList()
     gfx_BufBind(GFX_BUF_VERTEX, world_vbo_all);
     gfx_BufData(GFX_BUF_VERTEX, GL_tmpVerticesAmt * sizeof(D3DVERTEX), vertexes, GFX_STREAM);
     
-    glUniform1i(uniform_tex_mode, TEX_MODE_TEST);
-    glUniform1i(uniform_blend_mode, 2);
+    gfx_Uniform1i(uniform_tex_mode, TEX_MODE_TEST);
+    gfx_Uniform1i(uniform_blend_mode, 2);
     gfx_TexBind(4, blank_tex);
     gfx_TexBind(3, blank_tex);
     gfx_TexBind(2, worldpal_lights_texture);
     gfx_TexBind(1, worldpal_texture);
     gfx_TexBind(0, blank_tex_white);
     
-    glUniform1i(uniform_tex, 0);
-    glUniform1i(uniform_worldPalette, 1);
-    glUniform1i(uniform_worldPaletteLights, 2);
-    glUniform1i(uniform_texEmiss, 3);
-    glUniform1i(uniform_displacement_map, 4);
-    glUniform1i(uniform_texOrm, 5);    // Added (remaster)
-    glUniform1i(uniform_texNormal, 6); // Added (remaster)
+    gfx_Uniform1i(uniform_tex, 0);
+    gfx_Uniform1i(uniform_worldPalette, 1);
+    gfx_Uniform1i(uniform_worldPaletteLights, 2);
+    gfx_Uniform1i(uniform_texEmiss, 3);
+    gfx_Uniform1i(uniform_displacement_map, 4);
+    gfx_Uniform1i(uniform_texOrm, 5);    // Added (remaster)
+    gfx_Uniform1i(uniform_texNormal, 6); // Added (remaster)
     
     {
     
@@ -3837,12 +3807,12 @@ void std3D_DrawRenderList()
        (float)(-(internalWidth/2)*scaleX*zoom_xaspect + shift_add_x),  (float)((internalHeight/2)*scaleY*zoom_yaspect + shift_add_y),     (float)((!rdCamera_g_pCurCamera || rdCamera_g_pCurCamera->projectType == rdCameraProjectType_Perspective) ? -1 : 1),      1  // pos
     };
     
-    glUniformMatrix4fv(uniform_mvp, 1, GL_FALSE, d3dmat);
+    gfx_UniformMatrix4fv(uniform_mvp, 1, GL_FALSE, d3dmat);
     glViewport(0, 0, width, height);
     
     }
 
-    glUniform2f(uniform_iResolution, width, height);
+    gfx_Uniform2f(uniform_iResolution, width, height);
 
     // Added (remaster): per-pixel dynamic lights. The camera's light list (blaster bolts,
     // sabers, explosions, headlights) goes to the shader in camera space, plus what it
@@ -3850,9 +3820,9 @@ void std3D_DrawRenderList()
     {
         int bPpl = jkPlayer_bPerPixelLighting && rdCamera_g_pCurCamera && rdCamera_g_pCurCamera->pCanvas
                    && !jkGuiBuildMulti_bRendering && attribute_v_invz >= 0;
-        glUniform1i(uniform_ppl, bPpl);
-        glUniform1i(uniform_lmOn, 0); // Added (remaster): set below when there's a light map
-        glUniform1i(uniform_ssrWrite, bPpl && std3D_GBufferActive()); // Added (remaster)
+        gfx_Uniform1i(uniform_ppl, bPpl);
+        gfx_Uniform1i(uniform_lmOn, 0); // Added (remaster): set below when there's a light map
+        gfx_Uniform1i(uniform_ssrWrite, bPpl && std3D_GBufferActive()); // Added (remaster)
         if (bPpl)
         {
             static float aPos[STD3D_PPL_MAX_LIGHTS * 4];
@@ -3890,26 +3860,26 @@ void std3D_DrawRenderList()
                                            aPos[i*4], aPos[i*4+1], aPos[i*4+2], aPos[i*4+3], aCol[i*4+3], aCol[i*4], aCol[i*4+1], aCol[i*4+2]);
                 }
             }
-            glUniform1i(uniform_pplNumLights, n);
+            gfx_Uniform1i(uniform_pplNumLights, n);
             if (n) {
-                glUniform4fv(uniform_pplLightPos, n, aPos);
-                glUniform4fv(uniform_pplLightCol, n, aCol);
+                gfx_Uniform4fv(uniform_pplLightPos, n, aPos);
+                gfx_Uniform4fv(uniform_pplLightCol, n, aCol);
             }
-            glUniform1f(uniform_pplAtten, rdCamera_g_pCurCamera->attenuationMax);
-            glUniform4f(uniform_pplProj, rdCamera_g_pCurCamera->pCanvas->half_screen_width,
+            gfx_Uniform1f(uniform_pplAtten, rdCamera_g_pCurCamera->attenuationMax);
+            gfx_Uniform4f(uniform_pplProj, rdCamera_g_pCurCamera->pCanvas->half_screen_width,
                         rdCamera_g_pCurCamera->pCanvas->half_screen_height,
                         rdCamera_g_pCurCamera->focalLength, 0.0f);
-            glUniform4f(uniform_pplScreen, internalWidth, internalHeight, width, height);
-            glUniform1f(uniform_pplSpecular, jkPlayer_specular);
-            glUniform1f(uniform_fixtureBloom, jkPlayer_enableBloom ? jkPlayer_fixtureBloom : 0.0f); // Added (remaster)
-            { float m[3]; std3D_ScreenTintMul(m); glUniform3fv(uniform_screenTint, 1, m); } // Added (remaster): screen tint
+            gfx_Uniform4f(uniform_pplScreen, internalWidth, internalHeight, width, height);
+            gfx_Uniform1f(uniform_pplSpecular, jkPlayer_specular);
+            gfx_Uniform1f(uniform_fixtureBloom, jkPlayer_enableBloom ? jkPlayer_fixtureBloom : 0.0f); // Added (remaster)
+            { float m[3]; std3D_ScreenTintMul(m); gfx_Uniform3fv(uniform_screenTint, 1, m); } // Added (remaster): screen tint
 
             // Added (remaster): world up in camera space (floors reflect most), and the values
             // the reflection pass needs later in the frame.
             {
                 rdVector3 up = {0.0, 0.0, 1.0}, upCam;
                 rdMatrix_TransformVector34(&upCam, &up, &rdCamera_g_pCurCamera->orient);
-                glUniform3f(uniform_pplUpCam, upCam.x, upCam.y, upCam.z);
+                gfx_Uniform3f(uniform_pplUpCam, upCam.x, upCam.y, upCam.z);
                 std3D_ssrUpCam[0] = upCam.x; std3D_ssrUpCam[1] = upCam.y; std3D_ssrUpCam[2] = upCam.z;
                 std3D_ssrProj[0] = rdCamera_g_pCurCamera->pCanvas->half_screen_width;
                 std3D_ssrProj[1] = rdCamera_g_pCurCamera->pCanvas->half_screen_height;
@@ -3928,24 +3898,24 @@ void std3D_DrawRenderList()
                     std3D_skyWorldAxes[k*3+0] = o.x; std3D_skyWorldAxes[k*3+1] = o.y; std3D_skyWorldAxes[k*3+2] = o.z;
                 }
                 // World axes also turn camera-space positions into world positions (light maps).
-                glUniform3fv(uniform_skyWX, 1, &std3D_skyWorldAxes[0]);
-                glUniform3fv(uniform_skyWY, 1, &std3D_skyWorldAxes[3]);
-                glUniform3fv(uniform_skyWZ, 1, &std3D_skyWorldAxes[6]);
-                glUniform3f(uniform_camWorld, rdCamera_g_camMatrix.scale.x, rdCamera_g_camMatrix.scale.y, rdCamera_g_camMatrix.scale.z);
-                glUniform1i(uniform_skyOn, 0);
+                gfx_Uniform3fv(uniform_skyWX, 1, &std3D_skyWorldAxes[0]);
+                gfx_Uniform3fv(uniform_skyWY, 1, &std3D_skyWorldAxes[3]);
+                gfx_Uniform3fv(uniform_skyWZ, 1, &std3D_skyWorldAxes[6]);
+                gfx_Uniform3f(uniform_camWorld, rdCamera_g_camMatrix.scale.x, rdCamera_g_camMatrix.scale.y, rdCamera_g_camMatrix.scale.z);
+                gfx_Uniform1i(uniform_skyOn, 0);
 
                 // Added (remaster): baked light maps.
                 int bLm = std3D_LightmapUpdate();
-                glUniform1i(uniform_lmOn, bLm);
+                gfx_Uniform1i(uniform_lmOn, bLm);
                 if (bLm) {
                     float fill = (jkPlayer_lightmapFill >= 0.0) ? (float)jkPlayer_lightmapFill : std3D_lmFill;
-                    glUniform4f(uniform_lmParams, fill, std3D_lmGain * sithAtmos_bakeGain * (float)jkPlayer_lightmapGain, (float)jkPlayer_lightmapMax, 0.0f);
-                    glUniform3f(uniform_lmCamPos, rdCamera_g_camMatrix.scale.x, rdCamera_g_camMatrix.scale.y, rdCamera_g_camMatrix.scale.z);
+                    gfx_Uniform4f(uniform_lmParams, fill, std3D_lmGain * sithAtmos_bakeGain * (float)jkPlayer_lightmapGain, (float)jkPlayer_lightmapMax, 0.0f);
+                    gfx_Uniform3f(uniform_lmCamPos, rdCamera_g_camMatrix.scale.x, rdCamera_g_camMatrix.scale.y, rdCamera_g_camMatrix.scale.z);
                     std3D_fogCamPos[0] = rdCamera_g_camMatrix.scale.x; // Added (remaster): volumetric fog
                     std3D_fogCamPos[1] = rdCamera_g_camMatrix.scale.y;
                     std3D_fogCamPos[2] = rdCamera_g_camMatrix.scale.z;
-                    glUniform1i(uniform_lmAtlas, 8);
-                    glUniform1i(uniform_lmData, 9);
+                    gfx_Uniform1i(uniform_lmAtlas, 8);
+                    gfx_Uniform1i(uniform_lmData, 9);
                     gfx_TexBind(8, std3D_lmAtlas);
                     gfx_TexBind(9, std3D_lmData);
                     gfx_TexUnit(0);
@@ -3956,22 +3926,22 @@ void std3D_DrawRenderList()
                     float sun[3], fdir[3];
                     sithSky_GetSunDir(sp, sun);
                     float flash = sithSky_GetFlash(sp, (double)SDL_GetTicksNS() / 1e9, fdir);
-                    glUniform3fv(uniform_skyWX, 1, &std3D_skyWorldAxes[0]);
-                    glUniform3fv(uniform_skyWY, 1, &std3D_skyWorldAxes[3]);
-                    glUniform3fv(uniform_skyWZ, 1, &std3D_skyWorldAxes[6]);
-                    glUniform3fv(uniform_skySunDir, 1, sun);
-                    glUniform3f(uniform_skySunCol, sp->sunColor[0] * sp->sunIntensity, sp->sunColor[1] * sp->sunIntensity, sp->sunColor[2] * sp->sunIntensity);
-                    glUniform4f(uniform_skyZenith, sp->zenith[0], sp->zenith[1], sp->zenith[2], sp->stars);
-                    glUniform4f(uniform_skyHorizon, sp->horizon[0], sp->horizon[1], sp->horizon[2], sp->sunSize * 0.0174533f);
-                    glUniform4f(uniform_skyBelow, sp->below[0], sp->below[1], sp->below[2], sp->exposure);
-                    glUniform4f(uniform_skyFlash, fdir[0], fdir[1], fdir[2], flash);
-                    glUniform1i(uniform_skyPano, 7);
+                    gfx_Uniform3fv(uniform_skyWX, 1, &std3D_skyWorldAxes[0]);
+                    gfx_Uniform3fv(uniform_skyWY, 1, &std3D_skyWorldAxes[3]);
+                    gfx_Uniform3fv(uniform_skyWZ, 1, &std3D_skyWorldAxes[6]);
+                    gfx_Uniform3fv(uniform_skySunDir, 1, sun);
+                    gfx_Uniform3f(uniform_skySunCol, sp->sunColor[0] * sp->sunIntensity, sp->sunColor[1] * sp->sunIntensity, sp->sunColor[2] * sp->sunIntensity);
+                    gfx_Uniform4f(uniform_skyZenith, sp->zenith[0], sp->zenith[1], sp->zenith[2], sp->stars);
+                    gfx_Uniform4f(uniform_skyHorizon, sp->horizon[0], sp->horizon[1], sp->horizon[2], sp->sunSize * 0.0174533f);
+                    gfx_Uniform4f(uniform_skyBelow, sp->below[0], sp->below[1], sp->below[2], sp->exposure);
+                    gfx_Uniform4f(uniform_skyFlash, fdir[0], fdir[1], fdir[2], flash);
+                    gfx_Uniform1i(uniform_skyPano, 7);
                     gfx_TexBind(7, std3D_skyPano.tex);
                     gfx_TexUnit(0);
-                    glUniform1i(uniform_skyOn, 1);
+                    gfx_Uniform1i(uniform_skyOn, 1);
                 }
             }
-            glUniform1f(uniform_pplWetness, jkPlayer_wetness);
+            gfx_Uniform1f(uniform_pplWetness, jkPlayer_wetness);
 
             // Glow lights: gathered once per frame (nearest in visible sectors), reused by
             // every world draw in that frame.
@@ -3983,10 +3953,10 @@ void std3D_DrawRenderList()
                     ? sithGlowLights_Gather(rdCamera_g_pCurCamera, std3D_frameGlowPos, std3D_frameGlowCol, SITHGLOWLIGHTS_MAX_GATHER) : 0;
             }
             int numGlow = jkPlayer_bGlowLights ? std3D_frameNumGlow : 0;
-            glUniform1i(uniform_pplNumGlow, numGlow);
+            gfx_Uniform1i(uniform_pplNumGlow, numGlow);
             if (numGlow) {
-                glUniform4fv(uniform_pplGlowPos, numGlow, std3D_frameGlowPos);
-                glUniform4fv(uniform_pplGlowCol, numGlow, std3D_frameGlowCol);
+                gfx_Uniform4fv(uniform_pplGlowPos, numGlow, std3D_frameGlowPos);
+                gfx_Uniform4fv(uniform_pplGlowCol, numGlow, std3D_frameGlowCol);
             }
         }
     }
@@ -4007,18 +3977,18 @@ void std3D_DrawRenderList()
     }
 #endif
 
-    glUniform3f(uniform_tint, rdroid_curColorEffects.tint.x, rdroid_curColorEffects.tint.y, rdroid_curColorEffects.tint.z);
-    { float m[3]; std3D_ScreenTintMul(m); glUniform3fv(uniform_screenTint, 1, m); } // Added (remaster): screen tint (set with the game's own colour effects)
+    gfx_Uniform3f(uniform_tint, rdroid_curColorEffects.tint.x, rdroid_curColorEffects.tint.y, rdroid_curColorEffects.tint.z);
+    { float m[3]; std3D_ScreenTintMul(m); gfx_Uniform3fv(uniform_screenTint, 1, m); } // Added (remaster): screen tint (set with the game's own colour effects)
     if (rdroid_curColorEffects.filter.x || rdroid_curColorEffects.filter.y || rdroid_curColorEffects.filter.z)
-        glUniform3f(uniform_filter, rdroid_curColorEffects.filter.x ? 1.0 : 0.25, rdroid_curColorEffects.filter.y ? 1.0 : 0.25, rdroid_curColorEffects.filter.z ? 1.0 : 0.25);
+        gfx_Uniform3f(uniform_filter, rdroid_curColorEffects.filter.x ? 1.0 : 0.25, rdroid_curColorEffects.filter.y ? 1.0 : 0.25, rdroid_curColorEffects.filter.z ? 1.0 : 0.25);
     else
-        glUniform3f(uniform_filter, 1.0, 1.0, 1.0);
-    glUniform1f(uniform_fade, rdroid_curColorEffects.fade);
-    glUniform3f(uniform_add, (float)rdroid_curColorEffects.add.x / 255.0f, (float)rdroid_curColorEffects.add.y / 255.0f, (float)rdroid_curColorEffects.add.z / 255.0f);
-    glUniform3f(uniform_emissiveFactor, 0.0, 0.0, 0.0);
-    glUniform4f(uniform_albedoFactor, 1.0, 1.0, 1.0, 1.0);
-    glUniform1f(uniform_light_mult, jkGuiBuildMulti_bRendering ? 0.85 : (jkPlayer_enableBloom ? 0.9 : 0.85));
-    glUniform1f(uniform_displacement_factor, 1.0);
+        gfx_Uniform3f(uniform_filter, 1.0, 1.0, 1.0);
+    gfx_Uniform1f(uniform_fade, rdroid_curColorEffects.fade);
+    gfx_Uniform3f(uniform_add, (float)rdroid_curColorEffects.add.x / 255.0f, (float)rdroid_curColorEffects.add.y / 255.0f, (float)rdroid_curColorEffects.add.z / 255.0f);
+    gfx_Uniform3f(uniform_emissiveFactor, 0.0, 0.0, 0.0);
+    gfx_Uniform4f(uniform_albedoFactor, 1.0, 1.0, 1.0, 1.0);
+    gfx_Uniform1f(uniform_light_mult, jkGuiBuildMulti_bRendering ? 0.85 : (jkPlayer_enableBloom ? 0.9 : 0.85));
+    gfx_Uniform1f(uniform_displacement_factor, 1.0);
 
     rdTri* tris = GL_tmpTris;
     rdLine* lines = GL_tmpLines;
@@ -4053,19 +4023,19 @@ void std3D_DrawRenderList()
     last_flags = tris[0].flags;
 
     // Added: Set custom RGB state for the first triangle batch.
-    glUniform1i(
+    gfx_Uniform1i(
         uniform_saberRgbEnabled,
         (last_flags& RD_TRI_FLAG_SABER_RGB) ? 1 : 0
     );
     // Added (remaster): procedural saber blades, and time for their plasma
-    glUniform1i(uniform_saberBlade, (last_flags & RD_TRI_FLAG_SABER_BLADE) ? 1 : 0);
-    glUniform1i(uniform_sky, (last_flags & RD_TRI_FLAG_SKY) ? 1 : 0); // Added (remaster)
-    glUniform1i(uniform_model, (last_flags & RD_TRI_FLAG_MODEL) ? 1 : 0);
-    glUniform4f(uniform_cine, jkPlayer_cineFill, jkPlayer_cineKey, jkPlayer_cineRim, jkPlayer_bCinematicLight ? 1.0f : 0.0f);
-    glUniform1f(uniform_saberStrength, jkPlayer_saberGlowStrength);
-    glUniform1f(uniform_time, (float)((double)SDL_GetTicksNS() / 1e9));
+    gfx_Uniform1i(uniform_saberBlade, (last_flags & RD_TRI_FLAG_SABER_BLADE) ? 1 : 0);
+    gfx_Uniform1i(uniform_sky, (last_flags & RD_TRI_FLAG_SKY) ? 1 : 0); // Added (remaster)
+    gfx_Uniform1i(uniform_model, (last_flags & RD_TRI_FLAG_MODEL) ? 1 : 0);
+    gfx_Uniform4f(uniform_cine, jkPlayer_cineFill, jkPlayer_cineKey, jkPlayer_cineRim, jkPlayer_bCinematicLight ? 1.0f : 0.0f);
+    gfx_Uniform1f(uniform_saberStrength, jkPlayer_saberGlowStrength);
+    gfx_Uniform1f(uniform_time, (float)((double)SDL_GetTicksNS() / 1e9));
 
-    glUniform3f(
+    gfx_Uniform3f(
         uniform_saberRgbColor,
         jkSaber_rgbRed,
         jkSaber_rgbGreen,
@@ -4083,16 +4053,16 @@ void std3D_DrawRenderList()
     if (last_flags & 0x600) {
         
         if (last_flags & 0x200) {
-            glUniform1i(uniform_blend_mode, D3DBLEND_INVSRCALPHA);
+            gfx_Uniform1i(uniform_blend_mode, D3DBLEND_INVSRCALPHA);
             glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         }
         else {
-            glUniform1i(uniform_blend_mode, D3DBLEND_SRCALPHA);
+            gfx_Uniform1i(uniform_blend_mode, D3DBLEND_SRCALPHA);
             glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         }
     }
     else {
-        glUniform1i(uniform_blend_mode, D3DBLEND_ONE);
+        gfx_Uniform1i(uniform_blend_mode, D3DBLEND_ONE);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     }
 
@@ -4140,16 +4110,16 @@ void std3D_DrawRenderList()
             int changed_flags = (last_flags ^ tris[j].flags);
 
             if (changed_flags & RD_TRI_FLAG_SABER_BLADE) // Added (remaster)
-                glUniform1i(uniform_saberBlade, (tris[j].flags & RD_TRI_FLAG_SABER_BLADE) ? 1 : 0);
+                gfx_Uniform1i(uniform_saberBlade, (tris[j].flags & RD_TRI_FLAG_SABER_BLADE) ? 1 : 0);
             if (changed_flags & RD_TRI_FLAG_SKY) // Added (remaster)
-                glUniform1i(uniform_sky, (tris[j].flags & RD_TRI_FLAG_SKY) ? 1 : 0);
+                gfx_Uniform1i(uniform_sky, (tris[j].flags & RD_TRI_FLAG_SKY) ? 1 : 0);
             if (changed_flags & RD_TRI_FLAG_MODEL) // Added (remaster)
-                glUniform1i(uniform_model, (tris[j].flags & RD_TRI_FLAG_MODEL) ? 1 : 0);
+                gfx_Uniform1i(uniform_model, (tris[j].flags & RD_TRI_FLAG_MODEL) ? 1 : 0);
 
             // Added: Switch RGB override when entering or leaving a saber batch.
             if (changed_flags & RD_TRI_FLAG_SABER_RGB)
             {
-                glUniform1i(
+                gfx_Uniform1i(
                     uniform_saberRgbEnabled,
                     (tris[j].flags & RD_TRI_FLAG_SABER_RGB) ? 1 : 0
                 );
@@ -4160,17 +4130,17 @@ void std3D_DrawRenderList()
                 if (tris[j].flags & 0x600) {
                     
                     if (tris[j].flags & 0x200) {
-                        glUniform1i(uniform_blend_mode, D3DBLEND_INVSRCALPHA);
+                        gfx_Uniform1i(uniform_blend_mode, D3DBLEND_INVSRCALPHA);
                         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
                     }
                     else {
                         //printf ("flags %x\n", tris[j].flags);
-                        glUniform1i(uniform_blend_mode, D3DBLEND_SRCALPHA);
+                        gfx_Uniform1i(uniform_blend_mode, D3DBLEND_SRCALPHA);
                         glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
                     }
                 }
                 else {
-                    glUniform1i(uniform_blend_mode, D3DBLEND_ONE);
+                    gfx_Uniform1i(uniform_blend_mode, D3DBLEND_ONE);
                     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
                 }
             }

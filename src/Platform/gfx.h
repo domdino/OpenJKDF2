@@ -115,6 +115,22 @@ void gfx_Uniform3fv(int loc, int count, const float* v);
 void gfx_Uniform4fv(int loc, int count, const float* v);
 void gfx_UniformMatrix4fv(int loc, int count, int transpose, const float* m);
 
+// Slice 4: draw state (blending, depth, culling, on/off switches, clears), OpenGL-style.
+typedef enum { GFX_BF_ZERO, GFX_BF_ONE, GFX_BF_SRC_ALPHA, GFX_BF_ONE_MINUS_SRC_ALPHA } gfxBlendFactor;
+typedef enum { GFX_DEPTH_LESS, GFX_DEPTH_ALWAYS } gfxDepthTest;
+typedef enum { GFX_CULL_FRONT, GFX_CULL_BACK } gfxCull;
+typedef enum { GFX_STATE_BLEND, GFX_STATE_CULL, GFX_STATE_DEPTH_TEST, GFX_STATE_SCISSOR } gfxState;
+void gfx_BlendFunc(gfxBlendFactor src, gfxBlendFactor dst);
+void gfx_BlendEquationAdd(void);
+void gfx_DepthTest(gfxDepthTest f);
+void gfx_DepthWrite(int on);
+void gfx_CullFace(gfxCull c);
+void gfx_Enable(gfxState s, int on);
+int gfx_IsEnabled(gfxState s);
+void gfx_Scissor(int x, int y, int w, int h);
+void gfx_ClearColor(float r, float g, float b, float a);
+void gfx_Clear(int color, int depth);   // the bound target's colour and/or depth
+
 #ifdef __cplusplus
 }
 #endif

@@ -263,3 +263,38 @@ void gfx_Uniform4f(int loc, float x, float y, float z, float w) { glUniform4f(lo
 void gfx_Uniform3fv(int loc, int count, const float* v) { glUniform3fv(loc, count, v); }
 void gfx_Uniform4fv(int loc, int count, const float* v) { glUniform4fv(loc, count, v); }
 void gfx_UniformMatrix4fv(int loc, int count, int transpose, const float* m) { glUniformMatrix4fv(loc, count, transpose ? GL_TRUE : GL_FALSE, m); }
+
+// ---- slice 4: draw state -----------------------------------------------------------------
+
+static GLenum gfx_GlBlend(gfxBlendFactor f)
+{
+    switch (f) {
+    case GFX_BF_ZERO: return GL_ZERO;
+    case GFX_BF_ONE: return GL_ONE;
+    case GFX_BF_SRC_ALPHA: return GL_SRC_ALPHA;
+    default: return GL_ONE_MINUS_SRC_ALPHA;
+    }
+}
+static GLenum gfx_GlState(gfxState s)
+{
+    switch (s) {
+    case GFX_STATE_BLEND: return GL_BLEND;
+    case GFX_STATE_CULL: return GL_CULL_FACE;
+    case GFX_STATE_DEPTH_TEST: return GL_DEPTH_TEST;
+    default: return GL_SCISSOR_TEST;
+    }
+}
+void gfx_BlendFunc(gfxBlendFactor src, gfxBlendFactor dst) { glBlendFunc(gfx_GlBlend(src), gfx_GlBlend(dst)); }
+void gfx_BlendEquationAdd(void) { glBlendEquation(GL_FUNC_ADD); }
+void gfx_DepthTest(gfxDepthTest f) { glDepthFunc(f == GFX_DEPTH_ALWAYS ? GL_ALWAYS : GL_LESS); }
+void gfx_DepthWrite(int on) { glDepthMask(on ? GL_TRUE : GL_FALSE); }
+void gfx_CullFace(gfxCull c) { glCullFace(c == GFX_CULL_BACK ? GL_BACK : GL_FRONT); }
+void gfx_Enable(gfxState s, int on) { if (on) glEnable(gfx_GlState(s)); else glDisable(gfx_GlState(s)); }
+int gfx_IsEnabled(gfxState s) { return glIsEnabled(gfx_GlState(s)) ? 1 : 0; }
+void gfx_Scissor(int x, int y, int w, int h) { glScissor(x, y, w, h); }
+void gfx_ClearColor(float r, float g, float b, float a) { glClearColor(r, g, b, a); }
+void gfx_Clear(int color, int depth)
+{
+    GLbitfield m = (color ? GL_COLOR_BUFFER_BIT : 0) | (depth ? GL_DEPTH_BUFFER_BIT : 0);
+    if (m) glClear(m);
+}

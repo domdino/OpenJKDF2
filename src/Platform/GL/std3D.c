@@ -193,6 +193,7 @@ static int std3D_ssrHaveCamera = 0;
 std3DSimpleTexStage std3D_hazeStage;
 // Added (remaster): volumetric fog (sithAtmos), lit by the baked light volume.
 std3DSimpleTexStage std3D_fogStage;
+std3DSimpleTexStage std3D_bloomMixStage; // Added (remaster): bloom's five composite passes in one
 std3DSimpleTexStage std3D_fogUpStage; // Added (remaster): half-resolution fog back to full, depth-aware
 std3DSimpleTexStage std3D_flareStage; // Added (remaster): lens flares
 std3DSimpleTexStage std3D_smokeStage; // Added (remaster): smoke and steam
@@ -720,6 +721,11 @@ int init_resources()
     if (!std3D_loadSimpleTexProgram("shaders/haze", &std3D_hazeStage)) return false;
     // Added (remaster): volumetric fog. Not fatal if it fails: haze is the fallback.
     if (!std3D_loadSimpleTexProgram("shaders/fogup", &std3D_fogUpStage)) std3D_fogUpStage.program = 0; // Added (remaster)
+    if (std3D_loadSimpleTexProgram("shaders/bloommix", &std3D_bloomMixStage)) { // Added (remaster): blur 3 and 4 on units 3 and 4
+        gfx_ProgramUse(std3D_bloomMixStage.program);
+        gfx_Uniform1i(std3D_tryFindUniform(std3D_bloomMixStage.program, "tex4"), 3);
+        gfx_Uniform1i(std3D_tryFindUniform(std3D_bloomMixStage.program, "tex5"), 4);
+    } else std3D_bloomMixStage.program = 0;
     if (std3D_loadSimpleTexProgram("shaders/fog", &std3D_fogStage))
     {
         static const char* names[] = {"u_fine", "u_coarse", "u_fineOrigin", "u_fineSize", "u_coarseOrigin", "u_coarseSize",
@@ -3985,11 +3991,22 @@ void std3D_DrawSceneFbo()
 
         gfx_BlendFunc(GFX_BF_SRC_ALPHA, GFX_BF_SRC_ALPHA);
         //std3D_DrawSimpleTex(&std3D_texFboStage, pOut, std3D_pFb->blurBlend.tex, 0, 0, 1.0, 1.0, 1.0, 0);
+        if (std3D_bloomMixStage.program && bloom_intensity == 1.0f) {
+            // Added (remaster): the five layers below in one pass (bloommix_f.glsl), same result.
+            gfx_BlendFunc(GFX_BF_ONE, GFX_BF_SRC_ALPHA);
+            gfx_TexBind(3, std3D_pFb->blur3.tex);
+            gfx_TexBind(4, std3D_pFb->blur4.tex);
+            std3D_DrawSimpleTex(&std3D_bloomMixStage, pOut, std3D_pFb->tex1, std3D_pFb->blur1.tex, std3D_pFb->blur2.tex, 1.0, 1.0, jkPlayer_gamma, 0);
+            gfx_TexBind(3, 0);
+            gfx_TexBind(4, 0);
+            gfx_TexUnit(0);
+        } else {
         std3D_DrawSimpleTex(&std3D_texFboStage, pOut, std3D_pFb->tex1, 0, 0, 1.0, 1.5, jkPlayer_gamma, 0);
         std3D_DrawSimpleTex(&std3D_texFboStage, pOut, std3D_pFb->blur1.tex, 0, 0, 1.0, bloom_intensity * 1.5, jkPlayer_gamma, 0);
         std3D_DrawSimpleTex(&std3D_texFboStage, pOut, std3D_pFb->blur2.tex, 0, 0, 1.0, bloom_intensity * 1.0, jkPlayer_gamma, 0);
         std3D_DrawSimpleTex(&std3D_texFboStage, pOut, std3D_pFb->blur3.tex, 0, 0, 1.0, bloom_intensity * 1.0, jkPlayer_gamma, 0);
         std3D_DrawSimpleTex(&std3D_texFboStage, pOut, std3D_pFb->blur4.tex, 0, 0, 1.0, bloom_intensity * 0.8, jkPlayer_gamma, 0);
+        }
 
         // Added (remaster): lens flares (streak, ghosts, halo) from the bloom source.
         if (jkPlayer_bLensFlares && std3D_flareStage.program && !jkGuiBuildMulti_bRendering)

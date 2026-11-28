@@ -18,12 +18,16 @@ APP="$DEST/Jedi Knight Remaster Travel.app"
 RES="$APP/Contents/Resources"
 GAME="$ROOT/gamedata/jk1"
 
-[ -x "$ROOT/OpenJKDF2.app/Contents/MacOS/openjkdf2-64" ] || { echo "No build, run scripts/build.sh first."; exit 1; }
+# The Metal build if it's there (scripts/build.sh metal), else the OpenGL one.
+ENGINE="OpenJKDF2-Metal.app"
+[ -x "$ROOT/$ENGINE/Contents/MacOS/openjkdf2-64" ] || ENGINE="OpenJKDF2.app"
+[ -x "$ROOT/$ENGINE/Contents/MacOS/openjkdf2-64" ] || { echo "No build, run scripts/build.sh first."; exit 1; }
 [ -f "$GAME/JK.EXE" ] || { echo "No game data in gamedata/jk1."; exit 1; }
 mkdir -p "$APP/Contents/MacOS" "$RES/engine" "$RES/data" "$RES/seed"
 
 # Engine.
-rsync -a --delete "$ROOT/OpenJKDF2.app" "$RES/engine/"
+for other in OpenJKDF2.app OpenJKDF2-Metal.app; do [ "$other" = "$ENGINE" ] || rm -rf "$RES/engine/$other"; done
+rsync -a --delete "$ROOT/$ENGINE" "$RES/engine/"
 
 # Game data, following the links run.sh makes (jkgm -> hd/jkgm with its atmos link,
 # grade, hdvideo -> hd/video), so the copies are real files. The writable files (profile,
@@ -78,7 +82,8 @@ for name in player openjkdf2_cvars.json openjkdf2_binds.json registry.json; do
     [ -e "$HOME_ROOT/$name" ] || { [ -e "$RES/seed/$name" ] && cp -R "$RES/seed/$name" "$HOME_ROOT/$name"; }
 done
 LOG="$HOME/Library/Logs/JediKnightRemasterTravel.log"
-exec /usr/bin/open -n -a "$RES/engine/OpenJKDF2.app" --env OPENJKDF2_ROOT="$HOME_ROOT" --stdout "$LOG" --stderr "$LOG"
+ENGINE="$(ls -d "$RES/engine/"*.app | head -1)"   # the one engine app copied in (Metal or OpenGL)
+exec /usr/bin/open -n -a "$ENGINE" --env OPENJKDF2_ROOT="$HOME_ROOT" --stdout "$LOG" --stderr "$LOG"
 EOF
 chmod +x "$APP/Contents/MacOS/launcher"
 touch "$APP"

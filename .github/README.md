@@ -78,7 +78,7 @@ That breaks down into concrete engine work:
 - [x] Rebuild the community Neural Upscale pack from its installer (555 textures matched so far)
 - [x] Rebuild from all three Remastered installers, palette-correct (no wrong colours in other levels)
 - [x] Engine fix: HD texture hashes use the level's real palette (coverage went from almost none to dozens per view)
-- [x] Performance: full remaster + HD runs at 156 fps on the MacBook's native screen; a 7680x3240 ultrawide gets automatic render scaling (52 -> 77 fps). The earlier slowdowns were Topaz and Texture God sharing the GPU
+- [x] Performance: full remaster + HD runs at about 107 fps on the MacBook's native screen and 70 fps on a 7680x3240 ultrawide (was 11: light shafts now at half resolution, effects at the scene's size, automatic render scaling to 10 megapixels)
 - [x] Material maps in the engine: roughness, metalness, AO and normal maps per texture (rock defaults to matte)
 - [x] Importer for Texture God output (my own AI upscaling and PBR pipeline)
 - [x] First full Texture God batch in game (217 level textures, gritty look, own pack)

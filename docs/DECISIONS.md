@@ -733,3 +733,8 @@ Dom's 7680x3240 ultrawide (25 megapixels) ran at about 11 fps maximized. Timed w
 - The effect passes (scene copy, SSAO mix, reflections, fog volumes, smoke, haze, shafts, five bloom layers) blended into the grade buffer at window size even though the scene renders scaled down. The grade buffer is now the scene's size; the grade pass scales it to the window. Small gain.
 - Auto render scale budget 14 -> 10 megapixels: no visible difference at 1:1 on that screen (8 starts to look soft), about 40 % faster.
 Result: 86 ms (11.6 fps) -> 13-15 ms (about 70 fps) on the ultrawide; laptop size 24 ms -> 9 ms (41 -> 107 fps).
+
+### Travel app: the whole game on the Mac's own drive (2026-11-28)
+`scripts/make_portable.sh` makes `~/Applications/Jedi Knight Remaster Travel.app` (7.2 GB): the engine, gamedata/jk1 with the links run.sh makes followed into real copies (HD textures, light maps and probes, fog volumes, grade LUTs, HD cutscenes), minus the Windows-only GOG files. Nothing points back at the external drive (checked: no /Volumes paths in a test run's log). Saves and settings live in ~/Library/Application Support/Jedi Knight Remaster Travel, seeded once from the current profile, so rebuilding the app never wipes them; travel saves are separate from the drive copy's. Rebuilding copies only what changed (about 30 s from scratch). Jedi Knight only: no Mysteries of the Sith, other games, source assets or tools.
+
+Also (2026-11-28): gamepad sticks were dead on desktop once a profile loaded (profiles never save axis binds and loading one wipes them; iOS/Android already re-added them). sithControl_RestoreAxisBindings() now runs on every platform except the retro homebrew builds. An Xbox Series X controller is detected and works.

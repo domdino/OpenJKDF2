@@ -107,6 +107,8 @@ That breaks down into concrete engine work:
 - [x] Lightsaber swing trails (only on real swings)
 - [x] First-person hands: Kyle's gloves and sleeves on every weapon view
 - [x] First-person hands v2: bare hands (free PSX arms pack), rounded sleeves, Texture God jacket
+- [x] First-person weapons from the JK Enhanced mod (10-35x the polygons), driven by the original animations with Kyle's arms, Texture God textures
+- [x] Third-person and pickup weapons from JK Enhanced (5-20x the polygons), Texture God textures
 
 ### Stage 5 checklist
 

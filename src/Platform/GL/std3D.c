@@ -113,6 +113,7 @@ typedef struct std3DFramebuffer
     std3DIntermediateFbo hazeBlur2;
     std3DIntermediateFbo shaft; // Added (remaster): light shafts at half resolution
     std3DIntermediateFbo shaftSrc; // and their packed source at quarter resolution
+    std3DIntermediateFbo fogHalf; // Added (remaster): volumetric fog at half resolution
 
     GLuint rbo;
     int32_t w;
@@ -192,6 +193,7 @@ static int std3D_ssrHaveCamera = 0;
 std3DSimpleTexStage std3D_hazeStage;
 // Added (remaster): volumetric fog (sithAtmos), lit by the baked light volume.
 std3DSimpleTexStage std3D_fogStage;
+std3DSimpleTexStage std3D_fogUpStage; // Added (remaster): half-resolution fog back to full, depth-aware
 std3DSimpleTexStage std3D_flareStage; // Added (remaster): lens flares
 std3DSimpleTexStage std3D_smokeStage; // Added (remaster): smoke and steam
 static GLint std3D_smokeU[16];
@@ -532,6 +534,9 @@ void std3D_generateFramebuffer(int32_t width, int32_t height, std3DFramebuffer* 
         pFb->enable_extra |= 8;
         std3D_generateIntermediateFbo(width / 4, height / 4, &pFb->hazeBlur1, 1);
         std3D_generateIntermediateFbo(width / 16, height / 16, &pFb->hazeBlur2, 1);
+        // Added (remaster): the volumetric fog marches at half resolution (a quarter of the cost;
+        // at full resolution it took 6.9 ms of a 16.8 ms frame on a 7680x3240 screen).
+        std3D_generateIntermediateFbo(width / 2 > 0 ? width / 2 : 1, height / 2 > 0 ? height / 2 : 1, &pFb->fogHalf, 1);
     }
 
     // Added (remaster): light shafts render at half resolution, then blend up onto the scene.
@@ -583,6 +588,7 @@ void std3D_deleteFramebuffer(std3DFramebuffer* pFb)
     std3D_deleteIntermediateFbo(&pFb->grade); // Added (remaster)
     std3D_deleteIntermediateFbo(&pFb->hazeBlur1);
     std3D_deleteIntermediateFbo(&pFb->hazeBlur2);
+    std3D_deleteIntermediateFbo(&pFb->fogHalf);
     std3D_deleteIntermediateFbo(&pFb->shaft);
     std3D_deleteIntermediateFbo(&pFb->shaftSrc);
 }
@@ -713,6 +719,7 @@ int init_resources()
     // Added (remaster): atmosphere
     if (!std3D_loadSimpleTexProgram("shaders/haze", &std3D_hazeStage)) return false;
     // Added (remaster): volumetric fog. Not fatal if it fails: haze is the fallback.
+    if (!std3D_loadSimpleTexProgram("shaders/fogup", &std3D_fogUpStage)) std3D_fogUpStage.program = 0; // Added (remaster)
     if (std3D_loadSimpleTexProgram("shaders/fog", &std3D_fogStage))
     {
         static const char* names[] = {"u_fine", "u_coarse", "u_fineOrigin", "u_fineSize", "u_coarseOrigin", "u_coarseSize",
@@ -3785,8 +3792,19 @@ void std3D_DrawSceneFbo()
                     gfx_Uniform4fv(std3D_fogU[FOGU_VTINT], nv, vt);
                 }
             }
-            gfx_BlendFunc(GFX_BF_ONE, GFX_BF_SRC_ALPHA);
-            std3D_DrawSimpleTex(&std3D_fogStage, pOut, std3D_pFb->tex4, 0, 0, 0.0, 0.0, 0.0, 0);
+            // Added (remaster): marched at half resolution, then scaled up depth-aware (fogup_f.glsl).
+            if (std3D_fogUpStage.program && std3D_pFb->fogHalf.fbo) {
+                gfx_Enable(GFX_STATE_BLEND, 0);
+                std3D_DrawSimpleTex(&std3D_fogStage, &std3D_pFb->fogHalf, std3D_pFb->tex4, 0, 0, 0.0, 0.0, 0.0, 0);
+                gfx_Enable(GFX_STATE_BLEND, 1);
+                gfx_BlendFunc(GFX_BF_ONE, GFX_BF_SRC_ALPHA);
+                std3D_DrawSimpleTex(&std3D_fogUpStage, pOut, std3D_pFb->fogHalf.tex, std3D_pFb->tex4, 0, 0.0, 0.0, 0.0, 0);
+                // the smoke pass below draws with the fog program's light volume still bound
+                gfx_ProgramUse(std3D_fogStage.program);
+            } else {
+                gfx_BlendFunc(GFX_BF_ONE, GFX_BF_SRC_ALPHA);
+                std3D_DrawSimpleTex(&std3D_fogStage, pOut, std3D_pFb->tex4, 0, 0, 0.0, 0.0, 0.0, 0);
+            }
 
             // Added (remaster): smoke and steam puffs from the level's emitters, lit by the same
             // light volume (still bound on units 6 and 7).

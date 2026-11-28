@@ -105,6 +105,8 @@ flex_t jkPlayer_cineSat = 1.0;                             // Added (remaster): 
 flex_t jkPlayer_cineUnder = 1.0;                          // Added (remaster): floor light on models (light probes)
 int jkPlayer_bLightmaps = 0;                                // Added (remaster): baked light maps (hd/jkgm/lightmaps)
 int jkPlayer_bTerrainSkin = 1;                              // Added (remaster): terrain skin (hd/jkgm/lightmaps/<level>.jkls)
+int jkPlayer_bRain = 1; // Added (remaster): rain on the levels that have it (r_rain)
+flex_t jkPlayer_rain = 1.0; // Added (remaster): rain amount multiplier (r_rainAmount)
 int jkPlayer_bGrass = 1; // Added (remaster): grass blades (r_grass)
 flex_t jkPlayer_grassWind = 1.0; // Added (remaster): how strongly the grass bends in the wind (r_grassWind)
 int jkPlayer_bScreens = 1; // Added (remaster): procedural computer screens and blinking banks (r_screens)
@@ -312,6 +314,8 @@ void jkPlayer_StartupVars()
     sithCvar_RegisterBool("r_lightmaps",                0,                          &jkPlayer_bLightmaps,               CVARFLAG_LOCAL);
     // Terrain skin (tools/lightbake/terrain_skin.py): finer, lumpy rock over the flat terrain
     // faces, where a level has one. Drawn with the light maps.
+    sithCvar_RegisterBool("r_rain",                     1,                          &jkPlayer_bRain,                    CVARFLAG_LOCAL); // Added (remaster)
+    sithCvar_RegisterFlex("r_rainAmount",               1.0,                        &jkPlayer_rain,                     CVARFLAG_LOCAL); // Added (remaster)
     sithCvar_RegisterBool("r_grass",                    1,                          &jkPlayer_bGrass,                   CVARFLAG_LOCAL); // Added (remaster)
     sithCvar_RegisterFlex("r_grassWind",                1.0,                        &jkPlayer_grassWind,                CVARFLAG_LOCAL); // Added (remaster)
     sithCvar_RegisterBool("r_screens",                  1,                          &jkPlayer_bScreens,                 CVARFLAG_LOCAL); // Added (remaster)

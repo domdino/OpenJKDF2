@@ -177,6 +177,8 @@ extern int jkPlayer_bLightmaps;
 extern int jkPlayer_bTerrainSkin;
 extern int jkPlayer_bScreens; // Added (remaster)
 extern int jkPlayer_bGrass; // Added (remaster)
+extern int jkPlayer_bRain; // Added (remaster)
+extern flex_t jkPlayer_rain; // Added (remaster)
 extern flex_t jkPlayer_grassWind; // Added (remaster)
 extern flex_t jkPlayer_lightmapFill;
 extern flex_t jkPlayer_lightmapGain;

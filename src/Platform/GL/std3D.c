@@ -246,6 +246,20 @@ static GLuint std3D_grassFieldVbo = 0;      // the blade field (built once): see
 static GLsizei std3D_grassFieldVerts = 0;
 static int std3D_grassFrame = -1;           // drawn once a frame
 static GLint attribute_v_normal = -1, uniform_grass = -1, uniform_grassMap = -1, uniform_grassRect = -1;
+// Added (remaster): rain (tools/lightbake/rain.py, rain_v.glsl): the level's shelter map and a field of
+// streaks drawn around the camera at the start of the effect chain, with the last world camera.
+static gfxTex std3D_rainMapTex = 0;
+static float std3D_rainRect[4];
+static GLuint programRain = 0, std3D_rainVbo = 0;
+static GLsizei std3D_rainVerts = 0;
+static GLint rainU_cam = -1, rainU_axX = -1, rainU_axY = -1, rainU_axZ = -1, rainU_proj = -1, rainU_screen = -1,
+             rainU_far = -1, rainU_time = -1, rainU_rain = -1, rainU_rect = -1, rainU_map = -1, rainU_col = -1, rainU_rainFar = -1;
+static GLint rainA_coord = -1, rainA_uv = -1, rainA_rank = -1, rainU_pos = -1, rainU_posTest = -1;
+static float std3D_frameCam[3], std3D_frameFar = 1.0f;   // last world draw's camera (world) and far plane
+#define STD3D_RAIN_TILE 1.2f                // the rain field's near tile (world units, repeating around the camera)
+#define STD3D_RAIN_COLUMN 1.4f              // and the height it falls through
+#define STD3D_RAIN_TILE_FAR 4.0f            // the far layer's
+#define STD3D_RAIN_COLUMN_FAR 2.5f
 #define STD3D_GRASS_TILE_NEAR 1.0f          // the field's two tiles (world units, repeating around the camera)
 #define STD3D_GRASS_TILE_FAR 3.2f
 static GLuint std3D_rockVbo = 0;            // crease rubble (<level>.jklr): x y z u v r g b
@@ -646,6 +660,28 @@ int init_resources()
     
     if ((programDefault = std3D_loadProgram("shaders/default")) == 0) return false;
     if ((programMenu = std3D_loadProgram("shaders/menu")) == 0) return false;
+    // Added (remaster): rain (optional: without it there's just no rain)
+    programRain = std3D_loadProgram("shaders/rain");
+    if (programRain) {
+        rainA_coord = std3D_tryFindAttribute(programRain, "coord3d");
+        rainA_uv = std3D_tryFindAttribute(programRain, "v_uv");
+        rainA_rank = std3D_tryFindAttribute(programRain, "v_light");
+        rainU_cam = std3D_tryFindUniform(programRain, "u_cam");
+        rainU_axX = std3D_tryFindUniform(programRain, "u_axX");
+        rainU_axY = std3D_tryFindUniform(programRain, "u_axY");
+        rainU_axZ = std3D_tryFindUniform(programRain, "u_axZ");
+        rainU_proj = std3D_tryFindUniform(programRain, "u_proj");
+        rainU_screen = std3D_tryFindUniform(programRain, "u_screen");
+        rainU_far = std3D_tryFindUniform(programRain, "u_far");
+        rainU_time = std3D_tryFindUniform(programRain, "u_time");
+        rainU_rain = std3D_tryFindUniform(programRain, "u_rain");
+        rainU_rect = std3D_tryFindUniform(programRain, "u_rainRect");
+        rainU_map = std3D_tryFindUniform(programRain, "rainMap");
+        rainU_col = std3D_tryFindUniform(programRain, "u_rainCol");
+        rainU_rainFar = std3D_tryFindUniform(programRain, "u_rainFar");
+        rainU_pos = std3D_tryFindUniform(programRain, "sceneDepth");
+        rainU_posTest = std3D_tryFindUniform(programRain, "u_posTest");
+    }
     if (!std3D_loadSimpleTexProgram("shaders/ui", &std3D_uiProgram)) return false;
     if (!std3D_loadSimpleTexProgram("shaders/texfbo", &std3D_texFboStage)) return false;
     if (!std3D_loadSimpleTexProgram("shaders/blur", &std3D_blurStage)) return false;
@@ -1209,6 +1245,134 @@ static void std3D_SkinFree(void)
     std3D_grassMapTex = 0;
     free(std3D_grassSurf);
     std3D_grassSurf = NULL;
+    gfx_TexDelete(std3D_rainMapTex);
+    std3D_rainMapTex = 0;
+}
+
+// Added (remaster): the shelter map (tools/lightbake/rain.py): the highest solid surface at each spot.
+static void std3D_RainLoad(SithWorld* w, const char* name)
+{
+    char path[128];
+    snprintf(path, sizeof(path), "jkgm/lightmaps/%s.jkrn", name);
+    FILE* f = fopen(path, "rb");
+    if (!f) return;
+    char magic[4];
+    uint32_t hdr[4];
+    float rect[3];
+    if (fread(magic, 1, 4, f) != 4 || memcmp(magic, "JKRN", 4) || fread(hdr, 4, 4, f) != 4 || hdr[0] != 1
+        || (int)hdr[1] != w->numVertices || fread(rect, 4, 3, f) != 3 || !hdr[2] || !hdr[3] || hdr[2] > 8192 || hdr[3] > 8192) {
+        stdPlatform_Printf("rain: %s is not a version 1 file for this level, ignored\n", path);
+        fclose(f);
+        return;
+    }
+    uint32_t W = hdr[2], H = hdr[3];
+    float* z = (float*)malloc((size_t)W * H * sizeof(float));
+    float* px = (float*)malloc((size_t)W * H * 4 * sizeof(float));
+    if (z && px && fread(z, sizeof(float), (size_t)W * H, f) == (size_t)W * H) {
+        for (size_t i = 0; i < (size_t)W * H; i++) { px[i * 4] = z[i]; px[i * 4 + 1] = px[i * 4 + 2] = 0.0f; px[i * 4 + 3] = 1.0f; }
+        gfxTexDesc td = {GFX_NEAREST, GFX_NEAREST, 0, -1, 0};   // nearest: roof edges stay sharp
+        std3D_rainMapTex = gfx_TexCreate2D((int)W, (int)H, GFX_RGBA32F, &td, px);
+        std3D_rainRect[0] = rect[0];
+        std3D_rainRect[1] = rect[1];
+        std3D_rainRect[2] = 1.0f / (W * rect[2]);
+        std3D_rainRect[3] = 1.0f / (H * rect[2]);
+        stdPlatform_Printf("rain: %s, shelter map %ux%u\n", path, W, H);
+    }
+    fclose(f);
+    free(z);
+    free(px);
+}
+
+static float std3D_GrassRand(void);
+
+// Added (remaster): the rain field, built once: drops scattered through one tile, each a quad
+// (6 vertices: drop place x, y and phase; corner across, along; rank).
+static void std3D_RainField(void)
+{
+    if (std3D_rainVbo || !programRain) return;
+    const int nNear = 44000, n = nNear + 36000;   // near layer, then far (rank + 1)
+    float* v = (float*)malloc((size_t)n * 6 * 6 * sizeof(float));
+    if (!v) return;
+    static const float corner[6][2] = {{-1, 0}, {1, 0}, {1, 1}, {-1, 0}, {1, 1}, {-1, 1}};
+    for (int i = 0; i < n; i++) {
+        float T = i < nNear ? STD3D_RAIN_TILE : STD3D_RAIN_TILE_FAR;
+        float x = (std3D_GrassRand() - 0.5f) * T, y = (std3D_GrassRand() - 0.5f) * T;
+        float ph = std3D_GrassRand(), rank = std3D_GrassRand() + (i < nNear ? 0.0f : 1.0f);
+        for (int k = 0; k < 6; k++) {
+            float* o = v + ((size_t)i * 6 + k) * 6;
+            o[0] = x; o[1] = y; o[2] = ph; o[3] = corner[k][0]; o[4] = corner[k][1]; o[5] = rank;
+        }
+    }
+    std3D_rainVbo = gfx_BufCreate();
+    gfx_BufBind(GFX_BUF_VERTEX, std3D_rainVbo);
+    gfx_BufData(GFX_BUF_VERTEX, (size_t)n * 6 * 6 * sizeof(float), v, GFX_STATIC);
+    gfx_BufBind(GFX_BUF_VERTEX, world_vbo_all);
+    std3D_rainVerts = n * 6;
+    free(v);
+}
+
+// Added (remaster): draw the rain, with the last world draw's camera. Normally (the position buffer
+// written this frame) after the haze, straight into the composited image, with depth tested in the
+// shader against the positions: drawn before, the haze would fog drops over the sky out as if they
+// were as far away as the sky. Without the position buffer (no haze, reflections or shafts), at the
+// start of the effect chain, into the scene's colour buffer with its depth buffer.
+static void std3D_DrawRain(std3DIntermediateFbo* pOut)
+{
+    if (!programRain || !std3D_rainMapTex || !std3D_rainVbo || !jkPlayer_bRain || sithAtmos_rain <= 0.0f || !std3D_ssrHaveCamera
+        || jkGuiBuildMulti_bRendering || rainA_coord < 0)
+        return;
+    // With the position buffer written this frame (the G-buffer), draw into a target with just the
+    // scene's colour and depth and test depth in the shader against the positions (see rain_f.glsl);
+    // else straight into the scene with the depth buffer.
+    int posTest = std3D_GBufferActive() && rainU_pos >= 0;
+    if (posTest != (pOut != NULL)) return;   // the other phase draws it
+    int vw = std3D_pFb->w, vh = std3D_pFb->h;   // the scene buffer's size (render scaling makes it differ from the canvas)
+    if (posTest) {
+        gfx_TargetBind(pOut->fbo);
+        vw = pOut->w; vh = pOut->h;
+    }
+    else {
+        gfx_TargetBind(std3D_pFb->main.fbo);
+        gfx_TargetDrawCount(1);
+    }
+    gfx_Viewport(0, 0, vw, vh);
+    gfx_Enable(GFX_STATE_BLEND, 1);
+    gfx_BlendFunc(GFX_BF_SRC_ALPHA, GFX_BF_ONE_MINUS_SRC_ALPHA);
+    gfx_Enable(GFX_STATE_CULL, 0);
+    gfx_DepthTest(posTest ? GFX_DEPTH_ALWAYS : GFX_DEPTH_LESS);
+    gfx_DepthWrite(0);
+    gfx_ProgramUse(programRain);
+    gfx_Uniform4f(rainU_posTest, 1.0f / vw, 1.0f / vh, posTest ? 1.0f : 0.0f, 0.0f);
+    if (posTest) { gfx_TexBind(11, std3D_pFb->tex4); gfx_Uniform1i(rainU_pos, 11); }   // camera-space depth (see rain_f.glsl)
+    gfx_Uniform3f(rainU_cam, std3D_frameCam[0], std3D_frameCam[1], std3D_frameCam[2]);
+    gfx_Uniform3fv(rainU_axX, 1, &std3D_skyWorldAxes[0]);
+    gfx_Uniform3fv(rainU_axY, 1, &std3D_skyWorldAxes[3]);
+    gfx_Uniform3fv(rainU_axZ, 1, &std3D_skyWorldAxes[6]);
+    gfx_Uniform4f(rainU_proj, std3D_ssrProj[0], std3D_ssrProj[1], std3D_ssrProj[2], 0.0f);
+    gfx_Uniform4f(rainU_screen, std3D_ssrScreen[0], std3D_ssrScreen[1], 0.0f, 0.0f);
+    gfx_Uniform1f(rainU_far, std3D_frameFar);
+    gfx_Uniform1f(rainU_time, (float)((double)SDL_GetTicksNS() / 1e9)); // same clock as the world shader
+    float amount = sithAtmos_rain * jkPlayer_rain;
+    gfx_Uniform4f(rainU_rain, amount > 1.0f ? 1.0f : amount, STD3D_RAIN_TILE, STD3D_RAIN_COLUMN, 0.35f + 0.25f * (amount > 1.0f ? 1.0f : amount));
+    gfx_Uniform4f(rainU_rect, std3D_rainRect[0], std3D_rainRect[1], std3D_rainRect[2], std3D_rainRect[3]);
+    gfx_Uniform4f(rainU_rainFar, STD3D_RAIN_TILE_FAR, STD3D_RAIN_COLUMN_FAR, 0.0f, 0.0f);
+    gfx_Uniform3f(rainU_col, 0.62f, 0.66f, 0.72f);
+    gfx_TexBind(10, std3D_rainMapTex);
+    gfx_Uniform1i(rainU_map, 10);
+    gfx_TexUnit(0);
+    gfx_BufBind(GFX_BUF_VERTEX, std3D_rainVbo);
+    gfx_VertexAttrib(rainA_coord, 3, GFX_ATTR_FLOAT, 0, 6 * sizeof(float), (size_t)0);
+    gfx_VertexAttrib(rainA_uv, 2, GFX_ATTR_FLOAT, 0, 6 * sizeof(float), (size_t)(3 * sizeof(float)));
+    gfx_VertexAttrib(rainA_rank, 1, GFX_ATTR_FLOAT, 0, 6 * sizeof(float), (size_t)(5 * sizeof(float)));
+    gfx_AttribEnable(rainA_coord, 1);
+    gfx_AttribEnable(rainA_uv, 1);
+    gfx_AttribEnable(rainA_rank, 1);
+    gfx_DrawArrays(GFX_TRIANGLES, 0, std3D_rainVerts);
+    gfx_BufBind(GFX_BUF_VERTEX, world_vbo_all);
+    gfx_DepthWrite(1);
+    gfx_DepthTest(GFX_DEPTH_LESS);
+    if (!posTest) std3D_SetSceneDrawBuffers();
+    else gfx_TargetBind(pOut->fbo);
 }
 
 // Added (remaster): the grass map (tools/lightbake/grass.py) as a float texture, and which faces are grass.
@@ -1395,6 +1559,9 @@ static void std3D_SkinLoad(SithWorld* w)
     // Added (remaster): the grass map (tools/lightbake/grass.py); its blades are drawn with the grass faces.
     std3D_GrassLoad(w, name);
     if (std3D_grassMapTex) std3D_GrassField();
+    std3D_RainLoad(w, name);   // Added (remaster): rain's shelter map
+    sithAtmos_LoadLevelSettings(name);   // Added (remaster): rain amount and light map gain, whatever effects are on
+    if (std3D_rainMapTex) std3D_RainField();
     if (!std3D_skinVbo && !std3D_waterVbo && !std3D_grassMapTex)
         return;
     std3D_skinVisIdx = (int*)calloc(w->numSurfaces, sizeof(int));
@@ -3408,6 +3575,8 @@ void std3D_DrawSceneFbo()
         return;
     }
 
+    std3D_DrawRain(NULL); // Added (remaster): rain, when there's no position buffer (else after the haze)
+
     // Added (remaster): with grading on, the scene composites into a half-float buffer
     // first, then one pass grades it onto the window. The HUD is drawn later, ungraded.
     int draw_grade = jkPlayer_enableGrade && (std3D_pFb->enable_extra & 4) && std3D_gradeStage.program;
@@ -3641,6 +3810,8 @@ void std3D_DrawSceneFbo()
         std3D_DrawSimpleTex(&std3D_hazeStage, pOut, std3D_pFb->hazeBlur2.tex, std3D_pFb->tex4, 0,
                             jkPlayer_hazeDensity, jkPlayer_hazeStrength, 0.0, 0);
     }
+
+    std3D_DrawRain(pOut); // Added (remaster): rain, over the hazed scene (see std3D_DrawRain)
 
     // Added (remaster): light shafts streaming from the strongest glow lights on screen.
     if (jkPlayer_bLightShafts && std3D_AtmosphereActive() && std3D_ssrHaveCamera && std3D_shaftStage.program && (std3D_frameNumGlow > 0 || sithSky_GetActive()))
@@ -4075,6 +4246,9 @@ void std3D_DrawRenderList()
                 std3D_ssrScreen[0] = internalWidth; std3D_ssrScreen[1] = internalHeight;
                 std3D_ssrScreen[2] = width; std3D_ssrScreen[3] = height;
                 std3D_ssrHaveCamera = 1;
+                std3D_frameCam[0] = rdCamera_g_camMatrix.scale.x; std3D_frameCam[1] = rdCamera_g_camMatrix.scale.y; // Added (remaster): rain
+                std3D_frameCam[2] = rdCamera_g_camMatrix.scale.z;
+                std3D_frameFar = rdCamera_g_pCurCamera->pClipFrustum ? rdCamera_g_pCurCamera->pClipFrustum->farPlane : 1.0f;
 
                 // Added (remaster): volumetric sky. World axes in camera space turn each sky
                 // pixel's view ray into a world direction.

@@ -2,5 +2,6 @@
   "level": "18ascend",
   "bakeGain": 1.6,
   "volumes": [],
-  "emitters": []
+  "emitters": [],
+  "rain": 1.0
 }

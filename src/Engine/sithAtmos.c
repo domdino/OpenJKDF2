@@ -151,6 +151,28 @@ static void sithAtmos_LoadEmitters(const char* path)
 }
 
 float sithAtmos_bakeGain = 1.0f; // Added (remaster): per-level light map gain (bakeGain in jkgm/atmos/<level>.json)
+float sithAtmos_rain = 0.0f; // Added (remaster): how much it rains on this level (rain in jkgm/atmos/<level>.json), 0 = none
+
+// Added (remaster): the level's settings that don't depend on the atmosphere effects being on
+// (std3D calls this with every level; sithAtmos_LoadVolumes, which runs only with haze, fog or
+// shafts, calls it too).
+void sithAtmos_LoadLevelSettings(const char* name)
+{
+    char path[128];
+    snprintf(path, sizeof(path), "jkgm/atmos/%s.json", name);
+    // Optional "bakeGain": brightens (or darkens) this level's baked light maps, e.g. 2.5 for
+    // an outdoor day level whose bake came out too dark. 1 when absent.
+    float gain = stdJSON_ReadFloat(path, "bakeGain", 1.0f);
+    // Optional "rain": 0..1, how heavily it rains (std3D_DrawRain; needs the level's shelter map,
+    // tools/lightbake/rain.py). 0 when absent.
+    float rain = stdJSON_ReadFloat(path, "rain", 0.0f);
+    if (gain != sithAtmos_bakeGain && gain != 1.0f)
+        stdPlatform_Printf("atmos: light map gain %.2f from %s\n", gain, path);
+    if (rain != sithAtmos_rain && rain > 0.0f)
+        stdPlatform_Printf("atmos: rain %.2f from %s\n", rain, path);
+    sithAtmos_bakeGain = gain;
+    sithAtmos_rain = rain;
+}
 
 static void sithAtmos_LoadVolumes(const char* name)
 {
@@ -163,11 +185,7 @@ static void sithAtmos_LoadVolumes(const char* name)
     }
     sithAtmos_numVolumes = stdJSON_ReadObjectArray(path, "volumes", "center:3,size:3,rot_z:1,density:1,tint:3,soft:1,shape:1,glow:1",
                                                    sithAtmos_aVolumes, VOL_MAX);
-    // Optional "bakeGain": brightens (or darkens) this level's baked light maps, e.g. 2.5 for
-    // an outdoor day level whose bake came out too dark. 1 when absent.
-    sithAtmos_bakeGain = stdJSON_ReadFloat(path, "bakeGain", 1.0f);
-    if (sithAtmos_bakeGain != 1.0f)
-        stdPlatform_Printf("atmos: light map gain %.2f from %s\n", sithAtmos_bakeGain, path);
+    sithAtmos_LoadLevelSettings(name);
     if (sithAtmos_numVolumes)
         stdPlatform_Printf("atmos: %d fog volumes from %s\n", sithAtmos_numVolumes, path);
     sithAtmos_LoadEmitters(path);

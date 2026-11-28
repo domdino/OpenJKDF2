@@ -78,6 +78,7 @@ typedef struct { int offset, size, type, arrayLen; } GMMember;   // type: MTLDat
 @property NSMutableDictionary<NSString*, NSNumber*>* texIndex;  // sampler name -> texture index
 @property NSMutableDictionary<NSNumber*, NSNumber*>* texIs3D;   // texture index -> 1 if 3D
 @property NSMutableDictionary<NSNumber*, NSNumber*>* texUnit;   // texture index -> unit (set via Uniform1i)
+@property NSMutableSet<NSNumber*>* texInVertex;               // texture indices the vertex function reads too
 @property NSMutableArray<NSNumber*>* attribs;          // vertex attribute indices the shader reads
 @end
 @implementation GMProgram
@@ -496,7 +497,7 @@ static MTLVertexFormat gm_FormatFor(MTLDataType t)
     }
 }
 
-static void gm_ReflectStruct(GMProgram* p, NSArray<id<MTLBinding>>* bindings)
+static void gm_ReflectStruct(GMProgram* p, NSArray<id<MTLBinding>>* bindings, int bVertex)
 {
     for (id<MTLBinding> b in bindings) {
         if (b.type == MTLBindingTypeBuffer && b.index == 1) {
@@ -516,6 +517,7 @@ static void gm_ReflectStruct(GMProgram* p, NSArray<id<MTLBinding>>* bindings)
             id<MTLTextureBinding> tb = (id<MTLTextureBinding>)b;
             p.texIndex[b.name] = @(b.index);
             p.texIs3D[@(b.index)] = @(tb.textureType == MTLTextureType3D ? 1 : 0);
+            if (bVertex) [p.texInVertex addObject:@(b.index)];
             if (![p.slotNames containsObject:b.name]) [p.slotNames addObject:b.name];
         }
     }
@@ -538,6 +540,7 @@ gfxProgram gfx_ProgramLoad(const char* pathBase)
     p.texIndex = [NSMutableDictionary new];
     p.texIs3D = [NSMutableDictionary new];
     p.texUnit = [NSMutableDictionary new];
+    p.texInVertex = [NSMutableSet new];
     p.attribs = [NSMutableArray new];
     [gm_programs addObject:p];
 
@@ -581,8 +584,8 @@ gfxProgram gfx_ProgramLoad(const char* pathBase)
         p.vfn = p.ffn = nil;
         return gm_NewHandle(p);
     }
-    gm_ReflectStruct(p, refl.vertexBindings);
-    gm_ReflectStruct(p, refl.fragmentBindings);
+    gm_ReflectStruct(p, refl.vertexBindings, 1);
+    gm_ReflectStruct(p, refl.fragmentBindings, 0);
     printf("gfx_metal: loaded `%s` (%lu parameters, %lu textures)\n", path, (unsigned long)p.members.count, (unsigned long)p.texIndex.count);
     return gm_NewHandle(p);
 }
@@ -942,6 +945,10 @@ static int gm_PrepareDraw(void)
         id<MTLSamplerState> s = (ok && t.samp) ? t.samp : gm_dummySamp;
         [gm_enc setFragmentTexture:tex atIndex:ti.unsignedIntegerValue];
         [gm_enc setFragmentSamplerState:s atIndex:ti.unsignedIntegerValue];
+        if ([p.texInVertex containsObject:ti]) { // read in the vertex shader too (the grass map)
+            [gm_enc setVertexTexture:tex atIndex:ti.unsignedIntegerValue];
+            [gm_enc setVertexSamplerState:s atIndex:ti.unsignedIntegerValue];
+        }
     }
     return 1;
 }

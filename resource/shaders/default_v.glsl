@@ -20,7 +20,9 @@ uniform vec4 u_pplProj;      // half screen width, half screen height, focal len
 uniform vec4 u_pplScreen;    // canvas width, height (pixels the projection works in)
 uniform int u_surfFx;        // Added (remaster): procedural surface, 1 = water (lifted by the swell)
 uniform float u_time;
-uniform vec4 u_grass;        // Added (remaster): grass near, far (units), wind strength
+uniform vec4 u_grass;        // Added (remaster): grass field tiles (near, far, world units), wind strength
+uniform vec4 u_grassRect;    // Added (remaster): grass map origin x, y and 1 / its size x, y
+uniform sampler2D grassMap;  // Added (remaster): height, grassiness, surface + 1, 1997 light (tools/lightbake/grass.py)
 out vec4 f_color;
 out float f_light;
 out vec2 f_uv;
@@ -52,28 +54,40 @@ float waterSwell(vec2 p, float t, out vec2 slope)
 
 void main(void)
 {
+    vec4 grassMap4 = vec4(0.0);   // grass: the map's surface and light here, height along the blade, patch noise
     if (u_worldSpace != 0) {
         vec3 wp = coord3d;
         // Water meshes carry how far each corner is from the bank in u (0 at the edge, 1 in open water).
         if (u_worldSpace == 1 && u_surfFx == 1) { vec2 sl; wp.z += waterSwell(wp.xy, u_time, sl) * v_uv.x; }
-        // Added (remaster): grass blades (tools/lightbake/grass.py). coord3d is the root, v_normal.xyz
-        // this corner's offset, v_invz its height along the blade (0 root, 1 tip), v_normal.w the
-        // blade's rank. Far blades shrink away by rank (std3D_GrassLod, the same curve the engine
-        // uses to pick how many to draw), and the wind bends each blade from the root: slow gusts
-        // rolling across the field, plus a little flutter of its own.
-        if (u_worldSpace == 3) {
-            float hf = v_invz, rank = v_normal.w;
-            float dist = length(coord3d - u_skinCam);
-            float t = clamp((u_grass.y - dist) / (u_grass.y - u_grass.x), 0.0, 1.0);
-            float lod = t * t * (3.0 - 2.0 * t) * 1.15;
-            float s = 1.0 - smoothstep(lod - 0.15, lod, rank);
+        // Added (remaster): the grass field (std3D_GrassField). coord3d: the tuft's place in its tile
+        // (x, y) and which tile (z: 0 near, 1 far); v_normal: this corner's offset from the root (xyz)
+        // and the tuft's rank (w); v_invz: height along the blade. The tuft moves to its tile copy
+        // nearest the camera (so it stays put in the world), drops onto the grass map (height,
+        // grassiness, face, 1997 light), and keeps or shrinks away by rank: fewer where the map is less
+        // grassy and with distance, the near tile handing over to the far one at about 3-4.5 m and
+        // that fading out by 15 m. Wind bends each blade from the root: slow gusts rolling across the
+        // field, plus a little flutter of its own.
+        if (u_worldSpace == 4) {
+            float T = coord3d.z < 0.5 ? u_grass.x : u_grass.y;
+            vec2 root = coord3d.xy + T * floor((u_skinCam.xy - coord3d.xy) / T + 0.5);
+            float dist = length(root - u_skinCam.xy);
+            vec2 muv = (root - u_grassRect.xy) * u_grassRect.zw;
+            vec4 m = (muv.x > 0.0 && muv.y > 0.0 && muv.x < 1.0 && muv.y < 1.0) ? textureLod(grassMap, muv, 0.0) : vec4(0.0);
+            float lod = coord3d.z < 0.5 ? 1.0 - smoothstep(0.3, 0.45, dist)
+                                        : smoothstep(0.3, 0.45, dist) * (1.0 - smoothstep(1.0, 1.5, dist));
+            float keep = m.g * lod * 1.1;
+            float rank = v_normal.w, hf = v_invz;
+            float s = (m.b > 0.5) ? 1.0 - smoothstep(keep - 0.12, keep, rank) : 0.0;
+            float patchN = sin(root.x * 9.1 + sin(root.y * 6.3) * 1.7) * sin(root.y * 8.3 + 0.7);   // slow patches
+            float hs = mix(0.7, 1.1, m.g) * (0.85 + 0.3 * patchN);
             vec2 wdir = normalize(vec2(1.0, 0.35));
-            float along = dot(coord3d.xy, wdir);
-            float gust = 0.5 + 0.5 * sin(along * 30.0 - u_time * 1.6);
-            gust *= 0.55 + 0.45 * sin(dot(coord3d.xy, vec2(-0.35, 1.0)) * 11.0 - u_time * 0.7 + 1.3);
+            float gust = 0.5 + 0.5 * sin(dot(root, wdir) * 30.0 - u_time * 1.6);
+            gust *= 0.55 + 0.45 * sin(dot(root, vec2(-0.35, 1.0)) * 11.0 - u_time * 0.7 + 1.3);
             float flutter = sin(u_time * 4.3 + rank * 41.0) * 0.18 + sin(u_time * 7.1 + rank * 17.0) * 0.08;
-            float bend = u_grass.z * (0.15 + 0.85 * gust + flutter) * 0.006 * hf * hf;   // tip moves most
-            wp = coord3d + (v_normal.xyz + vec3(wdir * bend, -0.45 * abs(bend))) * s;
+            float bend = u_grass.z * (0.15 + 0.85 * gust + flutter) * 0.005 * hf * hf;   // tip moves most
+            vec3 off = v_normal.xyz * vec3(1.0, 1.0, hs);
+            wp = vec3(root, m.r) + (off + vec3(wdir * bend, -0.45 * abs(bend))) * s;
+            grassMap4 = vec4(m.b, m.a, hf, patchN);
         }
         vec3 d = wp - u_skinCam;
         vec3 c = d.x * u_skyWX + d.y * u_skyWY + d.z * u_skyWZ;   // x right, y depth, z up
@@ -101,10 +115,16 @@ void main(void)
     f_lmSurf = v_lmSurf;
     f_glow = v_glow;
     f_rockN = vec3(0.0);
-    if (u_worldSpace == 3) f_rockN = vec3(v_invz, v_normal.w, 0.0);   // grass: height along the blade and rank, for shading
     if (u_worldSpace == 2) {   // rubble: v_invz, v_glow, v_lmSurf carry its world normal
         f_rockN = v_invz * u_skyWX + v_glow * u_skyWY + v_lmSurf * u_skyWZ;
         f_lmSurf = 0.0;
         f_glow = 0.0;
+    }
+    if (u_worldSpace == 4) {   // grass: lit by its face (light map) or the map's 1997 light; shading data in f_rockN
+        f_rockN = vec3(grassMap4.z, v_normal.w, grassMap4.w);
+        f_lmSurf = floor(grassMap4.x + 0.5);
+        f_color = vec4(vec3(grassMap4.y), 1.0);
+        f_light = grassMap4.y;
+        f_uv = coord3d.xy * 7.0 + v_normal.w;   // spreads the ground texture's colour across the blades
     }
 }

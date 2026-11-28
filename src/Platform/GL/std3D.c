@@ -159,7 +159,9 @@ static GLint uniform_surfFx = -1, uniform_camWorld = -1, uniform_skyOn = -1; // 
 // 1 = water: rolling ripples, sky and scene reflections, darker and deeper body.
 // 2 = displays: self-lit, scanlines, rolling refresh band, flicker, glow.
 // 3 = computer banks: the indicator lights blink at random.
+// 4 = grass ground: darkened to turf under the grass blades (std3D_GrassLoad), so no bare floor shows.
 static const struct { const char* prefix; int fx; } std3D_aSurfaceFx[] = {
+    {"03fgrs02", 4}, {"03fgrss", 4}, {"03fgrdn", 4},
     {"00fwater", 1}, {"00fgwat", 1}, {"13fwater", 1},
     {"09wcomp2", 2}, {"16wscrn", 2}, {"18wscrn1", 2},
     {"00wcomp1", 3}, {"00wcomp2", 3}, {"00wcomp3", 3}, {"00wcomp4", 3}, {"09wcomp1", 3},
@@ -235,11 +237,17 @@ static int* std3D_skinVisIdx = NULL;        // per world surface: its place in t
 static GLuint std3D_waterVbo = 0;           // Added (remaster): water meshes (<level>.jklw): x y z u v
 static uint32_t* std3D_waterFirst = NULL;
 static uint32_t* std3D_waterCount = NULL;
-static GLuint std3D_grassVbo = 0;           // Added (remaster): grass blades (<level>.jklg, tools/lightbake/grass.py)
-static uint32_t* std3D_grassFirst = NULL;
-static uint32_t* std3D_grassCount = NULL;
-static float* std3D_grassBox = NULL;        // per world surface: blade roots' bounding box (min xyz, max xyz)
-static GLint attribute_v_normal = -1, uniform_grass = -1;
+// Added (remaster): procedural grass (tools/lightbake/grass.py, docs/stage3-grass-plan.md). A field
+// of blades drawn around the camera, dropped onto the level's grass map in the vertex shader.
+static gfxTex std3D_grassMapTex = 0;         // per level: height, grassiness, surface + 1, 1997 light
+static float std3D_grassRect[4];            // map origin x, y and 1 / its size x, y (world units)
+static uint8_t* std3D_grassSurf = NULL;     // per world surface: 1 = grass face
+static GLuint std3D_grassFieldVbo = 0;      // the blade field (built once): see std3D_GrassField
+static GLsizei std3D_grassFieldVerts = 0;
+static int std3D_grassFrame = -1;           // drawn once a frame
+static GLint attribute_v_normal = -1, uniform_grass = -1, uniform_grassMap = -1, uniform_grassRect = -1;
+#define STD3D_GRASS_TILE_NEAR 1.0f          // the field's two tiles (world units, repeating around the camera)
+#define STD3D_GRASS_TILE_FAR 3.2f
 static GLuint std3D_rockVbo = 0;            // crease rubble (<level>.jklr): x y z u v r g b
 static uint32_t* std3D_rockFirst = NULL;
 static uint32_t* std3D_rockCount = NULL;
@@ -753,7 +761,9 @@ int init_resources()
     attribute_v_lmSurf = std3D_tryFindAttribute(programDefault, "v_lmSurf"); // Added (remaster): light maps
     attribute_v_glow = std3D_tryFindAttribute(programDefault, "v_glow"); // Added (remaster): light probes
     attribute_v_normal = std3D_tryFindAttribute(programDefault, "v_normal"); // Added (remaster): grass blade offset + rank
-    uniform_grass = std3D_tryFindUniform(programDefault, "u_grass"); // Added (remaster): near, far, wind
+    uniform_grass = std3D_tryFindUniform(programDefault, "u_grass"); // Added (remaster): grass tiles, wind
+    uniform_grassMap = std3D_tryFindUniform(programDefault, "grassMap");
+    uniform_grassRect = std3D_tryFindUniform(programDefault, "u_grassRect");
     uniform_lmOn = std3D_tryFindUniform(programDefault, "u_lmOn");
     uniform_lmAtlas = std3D_tryFindUniform(programDefault, "u_lmAtlas");
     uniform_lmData = std3D_tryFindUniform(programDefault, "u_lmData");
@@ -1195,13 +1205,108 @@ static void std3D_SkinFree(void)
     free(std3D_waterFirst);
     free(std3D_waterCount);
     std3D_waterFirst = std3D_waterCount = NULL;
-    if (std3D_grassVbo) gfx_BufDelete(std3D_grassVbo);
-    std3D_grassVbo = 0;
-    free(std3D_grassFirst);
-    free(std3D_grassCount);
-    free(std3D_grassBox);
-    std3D_grassFirst = std3D_grassCount = NULL;
-    std3D_grassBox = NULL;
+    gfx_TexDelete(std3D_grassMapTex);
+    std3D_grassMapTex = 0;
+    free(std3D_grassSurf);
+    std3D_grassSurf = NULL;
+}
+
+// Added (remaster): the grass map (tools/lightbake/grass.py) as a float texture, and which faces are grass.
+static void std3D_GrassLoad(SithWorld* w, const char* name)
+{
+    char path[128];
+    snprintf(path, sizeof(path), "jkgm/lightmaps/%s.jklg", name);
+    FILE* f = fopen(path, "rb");
+    if (!f) return;
+    char magic[4];
+    uint32_t hdr[4], nsurf = 0;
+    float rect[3];
+    if (fread(magic, 1, 4, f) != 4 || memcmp(magic, "JKLG", 4) || fread(hdr, 4, 4, f) != 4 || hdr[0] != 2
+        || (int)hdr[1] != w->numVertices || fread(rect, 4, 3, f) != 3 || fread(&nsurf, 4, 1, f) != 1
+        || hdr[2] == 0 || hdr[3] == 0 || hdr[2] > 8192 || hdr[3] > 8192) {
+        stdPlatform_Printf("grass: %s is not a version 2 file for this level, ignored\n", path);
+        fclose(f);
+        return;
+    }
+    uint32_t W = hdr[2], H = hdr[3];
+    uint32_t* surfs = (uint32_t*)malloc(nsurf * sizeof(uint32_t) + 4);
+    float* px = (float*)malloc((size_t)W * H * 4 * sizeof(float));
+    int ok = surfs && px && fread(surfs, 4, nsurf, f) == nsurf && fread(px, sizeof(float) * 4, (size_t)W * H, f) == (size_t)W * H;
+    fclose(f);
+    if (ok) {
+        std3D_grassSurf = (uint8_t*)calloc(w->numSurfaces, 1);
+        for (uint32_t i = 0; std3D_grassSurf && i < nsurf; i++)
+            if (surfs[i] < (uint32_t)w->numSurfaces) std3D_grassSurf[surfs[i]] = 1;
+        gfxTexDesc td = {GFX_LINEAR, GFX_LINEAR, 0, -1, 0};
+        std3D_grassMapTex = gfx_TexCreate2D((int)W, (int)H, GFX_RGBA32F, &td, px);
+        std3D_grassRect[0] = rect[0];
+        std3D_grassRect[1] = rect[1];
+        std3D_grassRect[2] = 1.0f / (W * rect[2]);
+        std3D_grassRect[3] = 1.0f / (H * rect[2]);
+        stdPlatform_Printf("grass: %s, map %ux%u, %u grass faces\n", path, W, H, nsurf);
+    }
+    else stdPlatform_Printf("grass: %s is truncated, ignored\n", path);
+    free(surfs);
+    free(px);
+}
+
+// Added (remaster): the blade field, built once. Two square tiles of tufts (3 blades each) around
+// the origin: a dense one for near the camera and a sparser, wider one for further out. The vertex
+// shader moves each tuft to its copy nearest the camera (the tile repeats), so blades stay put in
+// the world as the camera moves, then drops it onto the grass map. Per vertex, 8 floats: tuft
+// position in its tile (x, y), tile (0 near, 1 far), this corner's offset from the root (x, y, z),
+// the tuft's rank (0..1: which tufts stay as the field thins), height along the blade (0..1).
+static uint32_t std3D_grassRng = 12345u;
+static float std3D_GrassRand(void) { std3D_grassRng = std3D_grassRng * 1664525u + 1013904223u; return (std3D_grassRng >> 8) * (1.0f / 16777216.0f); }
+static void std3D_GrassField(void)
+{
+    if (std3D_grassFieldVbo) return;
+    const int nTufts[2] = {26000, 26000};
+    const float tile[2] = {STD3D_GRASS_TILE_NEAR, STD3D_GRASS_TILE_FAR};
+    const float width[2] = {0.0011f, 0.0019f};
+    size_t nv = (size_t)(nTufts[0] + nTufts[1]) * 3 * 9;
+    float* v = (float*)malloc(nv * 8 * sizeof(float));
+    if (!v) return;
+    size_t k = 0;
+    for (int t = 0; t < 2; t++) {
+        for (int i = 0; i < nTufts[t]; i++) {
+            float tx = (std3D_GrassRand() - 0.5f) * tile[t], ty = (std3D_GrassRand() - 0.5f) * tile[t];
+            float rank = std3D_GrassRand();
+            for (int b = 0; b < 3; b++) {
+                float h = 0.006f + 0.009f * std3D_GrassRand();          // 6-15 cm
+                float w = width[t] * (0.7f + 0.6f * std3D_GrassRand());
+                float yaw = std3D_GrassRand() * 6.2831853f;
+                float sx = cosf(yaw), sy = sinf(yaw);                 // across the blade
+                float fx = -sy, fy = sx;                              // the way it leans
+                float lean = (0.1f + 0.4f * std3D_GrassRand()) * h;
+                float jx = (std3D_GrassRand() - 0.5f) * 0.003f, jy = (std3D_GrassRand() - 0.5f) * 0.003f;
+                float tilt = (std3D_GrassRand() - 0.5f) * 0.3f * h;     // a little splay in the tuft
+                // corners: base left/right, mid left/right (55% up), tip
+                float c[5][4] = {
+                    {jx - 0.5f * w * sx, jy - 0.5f * w * sy, 0.0f, 0.0f},
+                    {jx + 0.5f * w * sx, jy + 0.5f * w * sy, 0.0f, 0.0f},
+                    {jx - 0.32f * w * sx + (fx * lean * 0.3f + tilt * sx) * 0.55f, jy - 0.32f * w * sy + (fy * lean * 0.3f + tilt * sy) * 0.55f, 0.55f * h, 0.55f},
+                    {jx + 0.32f * w * sx + (fx * lean * 0.3f + tilt * sx) * 0.55f, jy + 0.32f * w * sy + (fy * lean * 0.3f + tilt * sy) * 0.55f, 0.55f * h, 0.55f},
+                    {jx + fx * lean + tilt * sx, jy + fy * lean + tilt * sy, h, 1.0f},
+                };
+                const int tri[9] = {0, 1, 3, 0, 3, 2, 2, 3, 4};
+                for (int q = 0; q < 9; q++) {
+                    float* o = v + k * 8;
+                    const float* cc = c[tri[q]];
+                    o[0] = tx; o[1] = ty; o[2] = (float)t;
+                    o[3] = cc[0]; o[4] = cc[1]; o[5] = cc[2];
+                    o[6] = rank; o[7] = cc[3];
+                    k++;
+                }
+            }
+        }
+    }
+    std3D_grassFieldVbo = gfx_BufCreate();
+    gfx_BufBind(GFX_BUF_VERTEX, std3D_grassFieldVbo);
+    gfx_BufData(GFX_BUF_VERTEX, k * 8 * sizeof(float), v, GFX_STATIC);
+    gfx_BufBind(GFX_BUF_VERTEX, world_vbo_all);
+    std3D_grassFieldVerts = (GLsizei)k;
+    free(v);
 }
 
 // Read a skin-style sidecar (header, then per surface: surface, triangles, 3 x nf floats per
@@ -1287,9 +1392,10 @@ static void std3D_SkinLoad(SithWorld* w)
     // Added (remaster): fine water meshes (tools/lightbake/water_mesh.py), lifted by the swell
     // in the vertex shader. Drawn the same way as the skin, in place of the flat water faces.
     std3D_SkinReadFile(w, name, "jklw", "JKLW", 1, 5, &std3D_waterVbo, &std3D_waterFirst, &std3D_waterCount, NULL);
-    // Added (remaster): grass blades (tools/lightbake/grass.py), drawn with their ground face (which stays).
-    std3D_SkinReadFile(w, name, "jklg", "JKLG", 1, 10, &std3D_grassVbo, &std3D_grassFirst, &std3D_grassCount, &std3D_grassBox);
-    if (!std3D_skinVbo && !std3D_waterVbo && !std3D_grassVbo)
+    // Added (remaster): the grass map (tools/lightbake/grass.py); its blades are drawn with the grass faces.
+    std3D_GrassLoad(w, name);
+    if (std3D_grassMapTex) std3D_GrassField();
+    if (!std3D_skinVbo && !std3D_waterVbo && !std3D_grassMapTex)
         return;
     std3D_skinVisIdx = (int*)calloc(w->numSurfaces, sizeof(int));
     std3D_skinNum = std3D_skinVisIdx ? w->numSurfaces : 0;
@@ -1301,7 +1407,7 @@ void std3D_DoTex(rdDDrawSurface* tex, rdTri* tri, int tris_left);
 // faces themselves are left out of the list's draw).
 static int std3D_SkinActive(void)
 {
-    return ((std3D_skinVbo && jkPlayer_bTerrainSkin) || std3D_waterVbo || (std3D_grassVbo && jkPlayer_bGrass)) && std3D_skinNum && uniform_worldSpace >= 0 && rdCamera_g_pCurCamera
+    return ((std3D_skinVbo && jkPlayer_bTerrainSkin) || std3D_waterVbo || (std3D_grassMapTex && jkPlayer_bGrass)) && std3D_skinNum && uniform_worldSpace >= 0 && rdCamera_g_pCurCamera
            && rdCamera_g_pCurCamera->pClipFrustum && !jkGuiBuildMulti_bRendering;
 }
 
@@ -1323,19 +1429,8 @@ static int std3D_SkinPassSurface(const D3DVERTEX* vertexes, const rdTri* tri)
     if (s >= 0) return s;
     s = (int)(vertexes[tri->v1].ny + 0.5f) - 1;
     if (s < 0 || s >= std3D_skinNum || (tri->flags & 0x600)) return -1;
-    if (std3D_grassCount && jkPlayer_bGrass && std3D_grassCount[s]) return s;
+    if (std3D_grassSurf && jkPlayer_bGrass && std3D_grassSurf[s]) return s;
     return -1;
-}
-
-// Added (remaster): how much of a grass face's blades to draw at distance d (units): all of them
-// within GRASS_NEAR, none past GRASS_FAR. The vertex shader applies the same curve per blade.
-#define STD3D_GRASS_NEAR 0.6f
-#define STD3D_GRASS_FAR 3.5f
-static float std3D_GrassLod(float d)
-{
-    float t = (STD3D_GRASS_FAR - d) / (STD3D_GRASS_FAR - STD3D_GRASS_NEAR);
-    t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
-    return t * t * (3.0f - 2.0f * t);
 }
 
 static void std3D_SkinDraw(D3DVERTEX* vertexes, rdTri* tris, int numTris)
@@ -1435,49 +1530,40 @@ static void std3D_SkinDraw(D3DVERTEX* vertexes, rdTri* tris, int numTris)
             gfx_DrawArrays(GFX_TRIANGLES, (GLint)std3D_rockFirst[r->surf], (GLsizei)std3D_rockCount[r->surf]);
         }
     }
-    // Added (remaster): grass blades (u_worldSpace 3) on the visible grass faces, lit like the face
-    // (its light map, its vertex light). Fewer on far faces: blades are stored in random-rank order,
-    // so drawing the first share of them thins the field evenly; the vertex shader shrinks the
-    // ones near each blade's own cut-off, so nothing pops.
-    if (std3D_grassVbo && jkPlayer_bGrass && attribute_v_normal >= 0 && attribute_v_invz >= 0) {
-        const GLsizei st = 10 * sizeof(float);
-        gfx_Uniform1i(uniform_worldSpace, 3);
-        gfx_Uniform4f(uniform_grass, STD3D_GRASS_NEAR, STD3D_GRASS_FAR, jkPlayer_grassWind, 0.0f);
-        gfx_BufBind(GFX_BUF_VERTEX, std3D_grassVbo);
+    // Added (remaster): the grass field (u_worldSpace 4), once a frame, when a grass face is in view.
+    // Lit like the ground under each blade (its face's light map, or the 1997 light in the map).
+    int grassVis = -1;
+    for (int k = 0; std3D_grassMapTex && std3D_grassSurf && k < numVis && grassVis < 0; k++)
+        if (std3D_grassSurf[std3D_skinVis[k].surf]) grassVis = k;
+    if (grassVis >= 0 && jkPlayer_bGrass && std3D_grassFieldVbo && std3D_grassFrame != std3D_frameCount
+        && attribute_v_normal >= 0 && attribute_v_invz >= 0 && uniform_grassMap >= 0) {
+        std3D_grassFrame = std3D_frameCount;
+        std3D_SkinVisRec* r = &std3D_skinVis[grassVis];
+        const GLsizei st = 8 * sizeof(float);
+        std3D_DoTex(r->tri.texture, &r->tri, 1);                 // the grass face's texture state
+        gfx_Uniform1i(uniform_worldSpace, 4);
+        gfx_Uniform4f(uniform_grass, STD3D_GRASS_TILE_NEAR, STD3D_GRASS_TILE_FAR, jkPlayer_grassWind, 0.0f);
+        gfx_Uniform4f(uniform_grassRect, std3D_grassRect[0], std3D_grassRect[1], std3D_grassRect[2], std3D_grassRect[3]);
+        gfx_TexBind(10, std3D_grassMapTex);
+        gfx_Uniform1i(uniform_grassMap, 10);
+        gfx_TexUnit(0);
+        gfx_BufBind(GFX_BUF_VERTEX, std3D_grassFieldVbo);
         gfx_VertexAttrib(attribute_coord3d, 3, GFX_ATTR_FLOAT, 0, st, (size_t)(0));
-        gfx_VertexAttrib(attribute_v_uv, 2, GFX_ATTR_FLOAT, 0, st, (size_t)((3 * sizeof(float))));
-        gfx_VertexAttrib(attribute_v_normal, 4, GFX_ATTR_FLOAT, 0, st, (size_t)((5 * sizeof(float))));
-        gfx_VertexAttrib(attribute_v_invz, 1, GFX_ATTR_FLOAT, 0, st, (size_t)((9 * sizeof(float))));
+        gfx_VertexAttrib(attribute_v_normal, 4, GFX_ATTR_FLOAT, 0, st, (size_t)((3 * sizeof(float))));
+        gfx_VertexAttrib(attribute_v_invz, 1, GFX_ATTR_FLOAT, 0, st, (size_t)((7 * sizeof(float))));
         gfx_AttribEnable(attribute_v_normal, 1);
         gfx_AttribEnable(attribute_v_invz, 1);
+        gfx_AttribEnable(attribute_v_uv, 0);
+        gfx_AttribConst4f(attribute_v_uv, 0.0f, 0.0f, 0.0f, 1.0f);
         gfx_AttribEnable(attribute_v_color, 0);
-        if (attribute_v_lmSurf >= 0) gfx_AttribEnable(attribute_v_lmSurf, 0);
+        gfx_AttribConst4f(attribute_v_color, 1.0f, 1.0f, 1.0f, 1.0f);
+        gfx_AttribConst1f(attribute_v_light, 1.0f);
+        if (attribute_v_lmSurf >= 0) { gfx_AttribEnable(attribute_v_lmSurf, 0); gfx_AttribConst1f(attribute_v_lmSurf, 0.0f); }
         // The rubble pass leaves its per-vertex glow input on; here it would read blade data.
         if (attribute_v_glow >= 0) { gfx_AttribEnable(attribute_v_glow, 0); gfx_AttribConst1f(attribute_v_glow, 0.0f); }
-        const float cx = rdCamera_g_camMatrix.scale.x, cy = rdCamera_g_camMatrix.scale.y, cz = rdCamera_g_camMatrix.scale.z;
-        for (int k = 0; k < numVis; k++) {
-            std3D_SkinVisRec* r = &std3D_skinVis[k];
-            uint32_t n = std3D_grassCount[r->surf];
-            if (!n) continue;
-            const float* bx = std3D_grassBox ? std3D_grassBox + (size_t)r->surf * 6 : NULL;
-            float d = 0.0f;
-            if (bx) { // camera to the nearest point of the face's blade box
-                float dx = cx < bx[0] ? bx[0] - cx : (cx > bx[3] ? cx - bx[3] : 0.0f);
-                float dy = cy < bx[1] ? bx[1] - cy : (cy > bx[4] ? cy - bx[4] : 0.0f);
-                float dz = cz < bx[2] ? bx[2] - cz : (cz > bx[5] ? cz - bx[5] : 0.0f);
-                d = sqrtf(dx * dx + dy * dy + dz * dz);
-            }
-            float lod = std3D_GrassLod(d) * 1.15f;   // the shader's shrink band sits just under the cut
-            uint32_t blades = n / 9, draw = (uint32_t)ceilf((float)blades * (lod > 1.0f ? 1.0f : lod));
-            if (!draw) continue;
-            float inv = r->n ? 1.0f / r->n : 1.0f;
-            std3D_DoTex(r->tri.texture, &r->tri, 1);
-            gfx_AttribConst4f(attribute_v_color, r->col[0] * inv, r->col[1] * inv, r->col[2] * inv, r->col[3] * inv);
-            gfx_AttribConst1f(attribute_v_light, r->light * inv);
-            if (attribute_v_lmSurf >= 0) gfx_AttribConst1f(attribute_v_lmSurf, (float)(r->surf + 1));
-            gfx_DrawArrays(GFX_TRIANGLES, (GLint)std3D_grassFirst[r->surf], (GLsizei)(draw * 9));
-        }
+        gfx_DrawArrays(GFX_TRIANGLES, 0, std3D_grassFieldVerts);
         gfx_AttribEnable(attribute_v_normal, 0);
+        gfx_AttribEnable(attribute_v_uv, 1);
     }
 
     for (int k = 0; k < numVis; k++)
@@ -3769,7 +3855,12 @@ void std3D_DoTex(rdDDrawSurface* tex, rdTri* tri, int tris_left)
     gfx_TexBind(6, tex->normal_texture_id ? tex->normal_texture_id : blank_tex);
     gfx_Uniform1i(uniform_hasOrm, tex->orm_texture_id != 0);
     gfx_Uniform1i(uniform_hasNormal, tex->normal_texture_id != 0);
-    gfx_Uniform1i(uniform_surfFx, tex->surf_fx > 0 && (jkPlayer_bScreens || tex->surf_fx == 1) ? tex->surf_fx : 0); // r_screens 0: no screen effects
+    { // r_screens 0: no screen effects; the turf tint only where this level has grass and it's on
+        int fx = tex->surf_fx > 0 ? tex->surf_fx : 0;
+        if ((fx == 2 || fx == 3) && !jkPlayer_bScreens) fx = 0;
+        if (fx == 4 && !(jkPlayer_bGrass && std3D_grassMapTex)) fx = 0;
+        gfx_Uniform1i(uniform_surfFx, fx);
+    }
     gfx_TexUnit(4);
     //if (tex->emissive_factor[0] != 0.0 || tex->emissive_factor[1] != 0.0 || tex->emissive_factor[2] != 0.0)
     //    stdPlatform_Printf("%f %f %f\n", tex->emissive_factor[0], tex->emissive_factor[1], tex->emissive_factor[2]);

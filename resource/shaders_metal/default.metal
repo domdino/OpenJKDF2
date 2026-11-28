@@ -28,6 +28,7 @@ struct U {
     int u_surfFx;
     float u_time;
     float4 u_grass;
+    float4 u_grassRect;
     int tex_mode;
     int blend_mode;
     float3 colorEffects_tint;
@@ -118,6 +119,7 @@ struct FOut {
 #define u_surfFx (gfxU->u_surfFx)
 #define u_time (gfxU->u_time)
 #define u_grass (gfxU->u_grass)
+#define u_grassRect (gfxU->u_grassRect)
 #define tex_mode (gfxU->tex_mode)
 #define blend_mode (gfxU->blend_mode)
 #define colorEffects_tint (gfxU->colorEffects_tint)
@@ -168,6 +170,8 @@ struct FOut {
 #define GFX_DFDY(x) (gfx_yflip > 0.5 ? dfdy(x) : -dfdy(x))
 struct VCtx {
     constant U* gfxU;
+    texture2d<float> grassMap;
+    sampler grassMapS;
     float3 coord3d;
     float4 v_color;
     float v_light;
@@ -210,6 +214,7 @@ float waterSwell(float2 p, float t, thread float2& slope)
 
 void run()
 {
+    float4 grassMap4 = float4(0.0);   
     if (u_worldSpace != 0) {
         float3 wp = coord3d;
         
@@ -219,19 +224,30 @@ void run()
         
         
         
-        if (u_worldSpace == 3) {
-            float hf = v_invz, rank = v_normal.w;
-            float dist = length(coord3d - u_skinCam);
-            float t = clamp((u_grass.y - dist) / (u_grass.y - u_grass.x), 0.0, 1.0);
-            float lod = t * t * (3.0 - 2.0 * t) * 1.15;
-            float s = 1.0 - smoothstep(lod - 0.15, lod, rank);
+        
+        
+        
+        if (u_worldSpace == 4) {
+            float T = coord3d.z < 0.5 ? u_grass.x : u_grass.y;
+            float2 root = coord3d.xy + T * floor((u_skinCam.xy - coord3d.xy) / T + 0.5);
+            float dist = length(root - u_skinCam.xy);
+            float2 muv = (root - u_grassRect.xy) * u_grassRect.zw;
+            float4 m = (muv.x > 0.0 && muv.y > 0.0 && muv.x < 1.0 && muv.y < 1.0) ? grassMap.sample(grassMapS, muv, level(0.0)) : float4(0.0);
+            float lod = coord3d.z < 0.5 ? 1.0 - smoothstep(0.3, 0.45, dist)
+                                        : smoothstep(0.3, 0.45, dist) * (1.0 - smoothstep(1.0, 1.5, dist));
+            float keep = m.g * lod * 1.1;
+            float rank = v_normal.w, hf = v_invz;
+            float s = (m.b > 0.5) ? 1.0 - smoothstep(keep - 0.12, keep, rank) : 0.0;
+            float patchN = sin(root.x * 9.1 + sin(root.y * 6.3) * 1.7) * sin(root.y * 8.3 + 0.7);   
+            float hs = mix(0.7, 1.1, m.g) * (0.85 + 0.3 * patchN);
             float2 wdir = normalize(float2(1.0, 0.35));
-            float along = dot(coord3d.xy, wdir);
-            float gust = 0.5 + 0.5 * sin(along * 30.0 - u_time * 1.6);
-            gust *= 0.55 + 0.45 * sin(dot(coord3d.xy, float2(-0.35, 1.0)) * 11.0 - u_time * 0.7 + 1.3);
+            float gust = 0.5 + 0.5 * sin(dot(root, wdir) * 30.0 - u_time * 1.6);
+            gust *= 0.55 + 0.45 * sin(dot(root, float2(-0.35, 1.0)) * 11.0 - u_time * 0.7 + 1.3);
             float flutter = sin(u_time * 4.3 + rank * 41.0) * 0.18 + sin(u_time * 7.1 + rank * 17.0) * 0.08;
-            float bend = u_grass.z * (0.15 + 0.85 * gust + flutter) * 0.006 * hf * hf;   
-            wp = coord3d + (v_normal.xyz + float3(wdir * bend, -0.45 * abs(bend))) * s;
+            float bend = u_grass.z * (0.15 + 0.85 * gust + flutter) * 0.005 * hf * hf;   
+            float3 off = v_normal.xyz * float3(1.0, 1.0, hs);
+            wp = float3(root, m.r) + (off + float3(wdir * bend, -0.45 * abs(bend))) * s;
+            grassMap4 = float4(m.b, m.a, hf, patchN);
         }
         float3 d = wp - u_skinCam;
         float3 c = d.x * u_skyWX + d.y * u_skyWY + d.z * u_skyWZ;   
@@ -259,11 +275,17 @@ void run()
     f_lmSurf = v_lmSurf;
     f_glow = v_glow;
     f_rockN = float3(0.0);
-    if (u_worldSpace == 3) f_rockN = float3(v_invz, v_normal.w, 0.0);   
     if (u_worldSpace == 2) {   
         f_rockN = v_invz * u_skyWX + v_glow * u_skyWY + v_lmSurf * u_skyWZ;
         f_lmSurf = 0.0;
         f_glow = 0.0;
+    }
+    if (u_worldSpace == 4) {   
+        f_rockN = float3(grassMap4.z, v_normal.w, grassMap4.w);
+        f_lmSurf = floor(grassMap4.x + 0.5);
+        f_color = float4(float3(grassMap4.y), 1.0);
+        f_light = grassMap4.y;
+        f_uv = coord3d.xy * 7.0 + v_normal.w;   
     }
 }
 
@@ -280,6 +302,7 @@ void run()
 #undef u_surfFx
 #undef u_time
 #undef u_grass
+#undef u_grassRect
 #undef tex_mode
 #undef blend_mode
 #undef colorEffects_tint
@@ -328,10 +351,15 @@ void run()
 #undef gfx_yflip
 #undef gfx_targetH
 #undef GFX_DFDY
-vertex V2F vmain(VIn in [[stage_in]], constant U& u [[buffer(1)]])
+vertex V2F vmain(VIn in [[stage_in]],
+                 constant U& u [[buffer(1)]],
+                 texture2d<float> grassMap [[texture(10)]],
+                 sampler grassMapS [[sampler(10)]])
 {
     VCtx c;
     c.gfxU = &u;
+    c.grassMap = grassMap;
+    c.grassMapS = grassMapS;
     c.coord3d = in.coord3d;
     c.v_color = in.v_color;
     c.v_light = in.v_light;
@@ -377,6 +405,7 @@ vertex V2F vmain(VIn in [[stage_in]], constant U& u [[buffer(1)]])
 #define u_surfFx (gfxU->u_surfFx)
 #define u_time (gfxU->u_time)
 #define u_grass (gfxU->u_grass)
+#define u_grassRect (gfxU->u_grassRect)
 #define tex_mode (gfxU->tex_mode)
 #define blend_mode (gfxU->blend_mode)
 #define colorEffects_tint (gfxU->colorEffects_tint)
@@ -447,6 +476,8 @@ struct FCtx {
     sampler u_lmAtlasS;
     texture2d<float> u_lmData;
     sampler u_lmDataS;
+    texture2d<float> grassMap;
+    sampler grassMapS;
     float4 f_color;
     float f_light;
     float2 f_uv;
@@ -983,7 +1014,7 @@ void run()
     float3 ppl_N = normalize(cross(dfdx(ppl_P), GFX_DFDY(ppl_P)));
     float3 ppl_spec = float3(0.0);
     if (u_worldSpace == 2 && dot(f_rockN, f_rockN) > 1e-8) ppl_N = normalize(f_rockN); 
-    if (u_worldSpace == 3) ppl_N = normalize(u_skyWZ); 
+    if (u_worldSpace >= 3) ppl_N = normalize(u_skyWZ); 
     if (dot(ppl_N, -ppl_P) < 0.0) ppl_N = -ppl_N;
     
     
@@ -996,7 +1027,7 @@ void run()
     
     float2 uvp = f_uv;
     float2 duvx = dfdx(f_uv), duvy = GFX_DFDY(f_uv);
-    if (displacement_factor > 0.0 && u_ppl != 0 && INVZ > 0.0 && u_surfFx != 1 && u_worldSpace != 3) 
+    if (displacement_factor > 0.0 && u_ppl != 0 && INVZ > 0.0 && u_surfFx != 1 && u_worldSpace < 3) 
     {
         float3 dp1 = dfdx(ppl_P), dp2 = GFX_DFDY(ppl_P);
         float3 dp2perp = cross(dp2, ppl_N), dp1perp = cross(ppl_N, dp1);
@@ -1038,7 +1069,7 @@ void run()
     float mat_rough = clamp(mat_orm.g * (1.0 - 0.6 * clamp(u_pplWetness, 0.0, 1.0)), 0.04, 1.0);
     
     
-    if (u_hasNormal != 0 && u_worldSpace != 3) 
+    if (u_hasNormal != 0 && u_worldSpace < 3) 
     {
         float3 tn = texNormal.sample(texNormalS, uvp).xyz * 2.0 - 1.0;
         float3 dp1 = dfdx(ppl_P), dp2 = GFX_DFDY(ppl_P);
@@ -1177,11 +1208,12 @@ void run()
 
     
     
-    if (u_worldSpace == 3)
+    if (u_worldSpace >= 3)
     {
         float gh = fract(sin(f_rockN.y * 91.7 + 3.1) * 43758.5453);
-        float3 bladeCol = mix(float3(0.13, 0.26, 0.06), float3(0.40, 0.50, 0.16), gh);
-        sampled_color.rgb = mix(bladeCol, sampled_color.rgb, 0.3);
+        float3 bladeCol = mix(float3(0.12, 0.25, 0.05), float3(0.30, 0.45, 0.10), gh);
+        bladeCol = mix(bladeCol, float3(0.42, 0.44, 0.17), clamp(f_rockN.z * 0.6, 0.0, 0.5));   
+        sampled_color.rgb = mix(bladeCol, sampled_color.rgb, 0.15);
         mat_rough = 0.9;      
         mat_metal = 0.0;
     }
@@ -1320,7 +1352,13 @@ if (saberRgbEnabled != 0)
     
     
     
-    if (u_worldSpace == 3) main_color.rgb *= mix(0.55, 1.2, clamp(f_rockN.x, 0.0, 1.0));
+    if (u_worldSpace >= 3) main_color.rgb *= mix(0.5, 1.25, clamp(f_rockN.x, 0.0, 1.0));
+    
+    if (u_surfFx == 4 && u_worldSpace < 3 && u_ppl != 0)
+    {
+        float tl = luminance(main_color.rgb);
+        main_color.rgb = mix(main_color.rgb, tl * float3(0.55, 0.95, 0.35), 0.6) * 0.7;
+    }
 
     float scrLines = uvp.y * 256.0;                          
     float scrLineW = fwidth(scrLines);                       
@@ -1460,7 +1498,7 @@ fragColorEmiss = finalEmiss;
     
     
     
-    if (u_worldSpace == 3)
+    if (u_worldSpace >= 3)
     {
         if (any(isnan(fragColor)) || any(isinf(fragColor))) fragColor = float4(0.0, 0.0, 0.0, 1.0);
         if (any(isnan(fragColorEmiss)) || any(isinf(fragColorEmiss))) fragColorEmiss = float4(0.0);
@@ -1487,6 +1525,7 @@ fragColorEmiss = finalEmiss;
 #undef u_surfFx
 #undef u_time
 #undef u_grass
+#undef u_grassRect
 #undef tex_mode
 #undef blend_mode
 #undef colorEffects_tint
@@ -1556,7 +1595,9 @@ fragment FOut fmain(V2F in [[stage_in]],
                    texture2d<float> u_lmAtlas [[texture(8)]],
                    sampler u_lmAtlasS [[sampler(8)]],
                    texture2d<float> u_lmData [[texture(9)]],
-                   sampler u_lmDataS [[sampler(9)]])
+                   sampler u_lmDataS [[sampler(9)]],
+                   texture2d<float> grassMap [[texture(10)]],
+                   sampler grassMapS [[sampler(10)]])
 {
     FCtx c;
     c.gfxU = &u;
@@ -1580,6 +1621,8 @@ fragment FOut fmain(V2F in [[stage_in]],
     c.u_lmAtlasS = u_lmAtlasS;
     c.u_lmData = u_lmData;
     c.u_lmDataS = u_lmDataS;
+    c.grassMap = grassMap;
+    c.grassMapS = grassMapS;
     c.f_color = in.f_color;
     c.f_light = in.f_light;
     c.f_uv = in.f_uv;

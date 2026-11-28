@@ -54,6 +54,8 @@ gfxTex gfx_TexCreate3D(int w, int h, int depth, gfxFormat fmt, const gfxTexDesc*
 void gfx_TexSetSampling(gfxTex t, const gfxTexDesc* d);
 // Replace a rectangle of level 0 (rows packed tightly, no padding).
 void gfx_TexUpdate2D(gfxTex t, int x, int y, int w, int h, gfxFormat fmt, const void* data);
+// The same with rows rowPixels apart in the data (e.g. a video frame's stride / 4).
+void gfx_TexUpdate2DRows(gfxTex t, int x, int y, int w, int h, gfxFormat fmt, int rowPixels, const void* data);
 // Rebuild the mip chain from level 0.
 void gfx_TexGenMips(gfxTex t);
 // Bind for sampling on a texture unit (0 unbinds).

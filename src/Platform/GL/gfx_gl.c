@@ -87,6 +87,7 @@ gfxTex gfx_TexCreate3D(int w, int h, int depth, gfxFormat fmt, const gfxTexDesc*
     glTexImage3D(GL_TEXTURE_3D, 0, internal, w, h, depth, 0, format, type, data);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     gfx_GlSampling(GL_TEXTURE_3D, d);
+    if (d->genMips) glGenerateMipmap(GL_TEXTURE_3D);
     return t;
 }
 
@@ -105,6 +106,16 @@ void gfx_TexUpdate2D(gfxTex t, int x, int y, int w, int h, gfxFormat fmt, const 
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, w, h, format, type, data);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+}
+
+void gfx_TexUpdate2DRows(gfxTex t, int x, int y, int w, int h, gfxFormat fmt, int rowPixels, const void* data)
+{
+    GLint internal; GLenum format, type;
+    gfx_GlFormat(fmt, 0, &internal, &format, &type);
+    glBindTexture(GL_TEXTURE_2D, t);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, rowPixels);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, w, h, format, type, data);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
 }
 
 void gfx_TexGenMips(gfxTex t)

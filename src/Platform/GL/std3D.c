@@ -1018,16 +1018,8 @@ void std3D_FreeResources()
 // use, then raymarches one slice of panorama columns (all of them on a new level).
 static GLuint std3D_SkyMake3D(const uint8_t* pData, int n)
 {
-    GLuint t = 0;
-    glGenTextures(1, &t);
-    glBindTexture(GL_TEXTURE_3D, t);
-    glTexImage3D(GL_TEXTURE_3D, 0, GL_RGBA8, n, n, n, 0, GL_RGBA, GL_UNSIGNED_BYTE, pData);
-    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_REPEAT);
-    glGenerateMipmap(GL_TEXTURE_3D);
+    gfxTexDesc td = {GFX_LINEAR_MIP_LINEAR, GFX_LINEAR, 1, 0, 1}; // Added (remaster): graphics layer
+    GLuint t = gfx_TexCreate3D(n, n, n, GFX_RGBA8, &td, pData);
     glBindTexture(GL_TEXTURE_3D, 0);
     return t;
 }
@@ -1899,14 +1891,9 @@ static void std3D_PresentSWWorld(void)
     // (Re)create the GL texture on first use or when the world buffer resized.
     if (std3D_swWorldTexId == 0 || std3D_swWorldTexW != w || std3D_swWorldTexH != h)
     {
-        if (std3D_swWorldTexId != 0)
-            glDeleteTextures(1, &std3D_swWorldTexId);
-        glGenTextures(1, &std3D_swWorldTexId);
-        glBindTexture(GL_TEXTURE_2D, std3D_swWorldTexId);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, w, h, 0, GL_RED, GL_UNSIGNED_BYTE, NULL);
+        { gfxTex old = std3D_swWorldTexId; gfx_TexFree(&old); } // Added (remaster): graphics layer
+        { gfxTexDesc td = {GFX_NEAREST, GFX_NEAREST, 1, 0, 0}; // wrap was never set: default repeat
+          std3D_swWorldTexId = gfx_TexCreate2D(w, h, GFX_R8, &td, NULL); }
         std3D_swWorldTexW = w;
         std3D_swWorldTexH = h;
     }
@@ -1997,22 +1984,14 @@ void std3D_SetCutsceneFrame(const uint8_t* bgra, int w, int h, int stride)
     if (Main_bHeadless || !bgra || w <= 0 || h <= 0) return;
     if (std3D_cutsceneTex == 0 || std3D_cutsceneTexW != w || std3D_cutsceneTexH != h)
     {
-        if (std3D_cutsceneTex) glDeleteTextures(1, &std3D_cutsceneTex);
-        glGenTextures(1, &std3D_cutsceneTex);
-        glBindTexture(GL_TEXTURE_2D, std3D_cutsceneTex);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_BGRA, GL_UNSIGNED_BYTE, NULL);
+        { gfxTex old = std3D_cutsceneTex; gfx_TexFree(&old); } // Added (remaster): graphics layer
+        { gfxTexDesc td = {GFX_LINEAR_MIP_LINEAR, GFX_LINEAR, 0, 0, 0};
+          std3D_cutsceneTex = gfx_TexCreate2D(w, h, GFX_RGBA8_FROM_BGRA, &td, NULL); }
         std3D_cutsceneTexW = w;
         std3D_cutsceneTexH = h;
     }
     glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, std3D_cutsceneTex);
-    glPixelStorei(GL_UNPACK_ROW_LENGTH, stride / 4);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_BGRA, GL_UNSIGNED_BYTE, bgra);
-    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    gfx_TexUpdate2DRows(std3D_cutsceneTex, 0, 0, w, h, GFX_RGBA8_FROM_BGRA, stride / 4, bgra);
     glGenerateMipmap(GL_TEXTURE_2D);
     glBindTexture(GL_TEXTURE_2D, blank_tex);
     std3D_bCutsceneHd = 1;
@@ -3505,21 +3484,14 @@ void std3D_DrawSceneFbo()
             sithAtmosGrid* g[2] = {gF, gC};
             for (int k = 0; k < 2; k++)
             {
-                if (!std3D_fogTex[k])
-                {
-                    glGenTextures(1, &std3D_fogTex[k]);
-                    glBindTexture(GL_TEXTURE_3D, std3D_fogTex[k]);
-                    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-                    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-                    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-                    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-                    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
-                    g[k]->dirty = 1;
-                }
+                // Added (remaster): graphics layer. (Re)made with its data whenever the grid changes.
+                if (!std3D_fogTex[k]) g[k]->dirty = 1;
                 if (g[k]->dirty && g[k]->data)
                 {
-                    glBindTexture(GL_TEXTURE_3D, std3D_fogTex[k]);
-                    glTexImage3D(GL_TEXTURE_3D, 0, GL_RGBA16F, g[k]->dims[0], g[k]->dims[1], g[k]->dims[2], 0, GL_RGBA, GL_FLOAT, g[k]->data);
+                    gfxTex old = std3D_fogTex[k];
+                    gfx_TexFree(&old);
+                    gfxTexDesc td = {GFX_LINEAR, GFX_LINEAR, 0, 0, 0};
+                    std3D_fogTex[k] = gfx_TexCreate3D(g[k]->dims[0], g[k]->dims[1], g[k]->dims[2], GFX_RGBA16F, &td, g[k]->data);
                     g[k]->dirty = 0;
                 }
             }

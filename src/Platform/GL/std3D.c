@@ -336,7 +336,7 @@ void std3D_generateIntermediateFbo(int32_t width, int32_t height, std3DIntermedi
     pFbo->iw = width;
     pFbo->ih = height;
 
-    glActiveTexture(GL_TEXTURE0);
+    gfx_TexUnit(0);
 
     glGenFramebuffers(1, &pFbo->fbo);
     glBindFramebuffer(GL_FRAMEBUFFER, pFbo->fbo);
@@ -364,7 +364,7 @@ void std3D_generateIntermediateFbo(int32_t width, int32_t height, std3DIntermedi
 void std3D_deleteIntermediateFbo(std3DIntermediateFbo* pFbo)
 {
     glDeleteFramebuffers(1, &pFbo->fbo);
-    glDeleteTextures(1, &pFbo->tex);
+    gfx_TexDelete(pFbo->tex);
     glDeleteRenderbuffers(1, &pFbo->rbo);
 }
 
@@ -398,7 +398,7 @@ void std3D_generateFramebuffer(int32_t width, int32_t height, std3DFramebuffer* 
     pFb->w = width;
     pFb->h = height;
 
-    glActiveTexture(GL_TEXTURE0);
+    gfx_TexUnit(0);
 
     glGenFramebuffers(1, &pFb->fbo);
     glBindFramebuffer(GL_FRAMEBUFFER, pFb->fbo);
@@ -531,12 +531,12 @@ void std3D_generateFramebuffer(int32_t width, int32_t height, std3DFramebuffer* 
 void std3D_deleteFramebuffer(std3DFramebuffer* pFb)
 {
     glDeleteFramebuffers(1, &pFb->fbo);
-    glDeleteTextures(1, &pFb->tex0);
-    glDeleteTextures(1, &pFb->tex1);
-    glDeleteTextures(1, &pFb->tex2);
-    glDeleteTextures(1, &pFb->tex3);
-    glDeleteTextures(1, &pFb->tex4); // Added (remaster)
-    glDeleteTextures(1, &pFb->tex5);
+    gfx_TexDelete(pFb->tex0);
+    gfx_TexDelete(pFb->tex1);
+    gfx_TexDelete(pFb->tex2);
+    gfx_TexDelete(pFb->tex3);
+    gfx_TexDelete(pFb->tex4); // Added (remaster)
+    gfx_TexDelete(pFb->tex5);
     glDeleteRenderbuffers(1, &pFb->rbo);
 
     std3D_deleteIntermediateFbo(&pFb->blur1);
@@ -965,16 +965,16 @@ void std3D_FreeResources()
     glDeleteProgram(std3D_hazeStage.program);
     glDeleteProgram(std3D_shaftStage.program);
     glDeleteProgram(std3D_shaftSrcStage.program);
-    if (std3D_gradeLutTex) glDeleteTextures(1, &std3D_gradeLutTex);
+    if (std3D_gradeLutTex) gfx_TexDelete(std3D_gradeLutTex);
     std3D_gradeLutTex = 0;
     std3D_gradeLutSize = 0;
     std3D_deleteFramebuffer(&std3D_framebuffers[0]);
     std3D_deleteFramebuffer(&std3D_framebuffers[1]);
-    glDeleteTextures(1, &blank_tex);
-    glDeleteTextures(1, &blank_tex_white);
-    glDeleteTextures(1, &worldpal_texture);
-    glDeleteTextures(1, &worldpal_lights_texture);
-    glDeleteTextures(1, &displaypal_texture);
+    gfx_TexDelete(blank_tex);
+    gfx_TexDelete(blank_tex_white);
+    gfx_TexDelete(worldpal_texture);
+    gfx_TexDelete(worldpal_lights_texture);
+    gfx_TexDelete(displaypal_texture);
     if (blank_data)
         jkgm_aligned_free(blank_data);
     if (blank_data_white)
@@ -1026,7 +1026,7 @@ static GLuint std3D_SkyMake3D(const uint8_t* pData, int n)
 {
     gfxTexDesc td = {GFX_LINEAR_MIP_LINEAR, GFX_LINEAR, 1, 0, 1}; // Added (remaster): graphics layer
     GLuint t = gfx_TexCreate3D(n, n, n, GFX_RGBA8, &td, pData);
-    glBindTexture(GL_TEXTURE_3D, 0);
+    gfx_TexBindActive3D(0);
     return t;
 }
 
@@ -1048,10 +1048,10 @@ static void std3D_SkyUpdatePanorama(void)
     if (!std3D_skyPanoReady)
     {
         std3D_generateIntermediateFbo(STD3D_SKY_PANO_W, STD3D_SKY_PANO_H, &std3D_skyPano, 1);
-        glBindTexture(GL_TEXTURE_2D, std3D_skyPano.tex);
+        gfx_TexBindActive(std3D_skyPano.tex);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
-        glBindTexture(GL_TEXTURE_2D, 0);
+        gfx_TexBindActive(0);
         std3D_skyPanoReady = 1;
     }
     if (p != std3D_skyPanoPreset) { std3D_skyPanoPreset = p; std3D_skyFilled = 0; }
@@ -1071,7 +1071,7 @@ static void std3D_SkyUpdatePanorama(void)
     glUniform2f(std3D_skyU_wind, (float)fmod(t * p->wind, 360.0), (float)fmod(t * p->wind * 0.35, 360.0));
     gfx_TexBind3D(3, std3D_skyShapeTex);
     gfx_TexBind3D(4, std3D_skyDetailTex);
-    glActiveTexture(GL_TEXTURE0);
+    gfx_TexUnit(0);
 
     glDisable(GL_BLEND);
     glDisable(GL_DEPTH_TEST);
@@ -1125,7 +1125,7 @@ static void std3D_SkyUpdatePanorama(void)
 
     gfx_TexBind3D(3, 0);
     gfx_TexBind3D(4, 0);
-    glActiveTexture(GL_TEXTURE0);
+    gfx_TexUnit(0);
 }
 
 // Added (remaster): baked light maps. tools/blender/lightmap_sidecar.py writes
@@ -1144,8 +1144,8 @@ static float std3D_lmFill = 0.0f, std3D_lmGain = 1.0f;
 
 static void std3D_LightmapFree(void)
 {
-    if (std3D_lmAtlas) glDeleteTextures(1, &std3D_lmAtlas);
-    if (std3D_lmData) glDeleteTextures(1, &std3D_lmData);
+    if (std3D_lmAtlas) gfx_TexDelete(std3D_lmAtlas);
+    if (std3D_lmData) gfx_TexDelete(std3D_lmData);
     std3D_lmAtlas = std3D_lmData = 0;
     std3D_lmReady = 0;
 }
@@ -1194,7 +1194,7 @@ static void std3D_LightmapLoad(SithWorld* w)
       std3D_lmData = gfx_TexCreate2D(STD3D_LM_PER_ROW * 3, rows, GFX_RGBA32F, &td, rec); }
     { gfxTexDesc td = {GFX_LINEAR, GFX_LINEAR, 0, 0, 0, 0.0f, 1}; // half floats
       std3D_lmAtlas = gfx_TexCreate2D(W, H, GFX_RGB16F, &td, px); }
-    glBindTexture(GL_TEXTURE_2D, 0);
+    gfx_TexBindActive(0);
     free(rec);
     free(px);
 
@@ -1548,13 +1548,13 @@ int std3D_StartScene()
     
     if (jkGuiBuildMulti_bRendering && rdColormap_pCurMap && loaded_colormap != rdColormap_pCurMap)
     {
-        glBindTexture(GL_TEXTURE_2D, worldpal_texture);
+        gfx_TexBindActive(worldpal_texture);
         memcpy(worldpal_data, rdColormap_pCurMap->colors, 0x300);
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 1, GL_RGB, GL_UNSIGNED_BYTE, worldpal_data);
     
         if (rdColormap_pCurMap->lightlevel)
         {
-            glBindTexture(GL_TEXTURE_2D, worldpal_lights_texture);
+            gfx_TexBindActive(worldpal_lights_texture);
             memcpy(worldpal_lights_data, rdColormap_pCurMap->lightlevel, 0x4000);
             glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 0x40, GL_RED, GL_UNSIGNED_BYTE, worldpal_lights_data);
         }
@@ -1563,13 +1563,13 @@ int std3D_StartScene()
     }
     else if (sithWorld_g_pCurrentWorld && sithWorld_g_pCurrentWorld->colormaps && loaded_colormap != sithWorld_g_pCurrentWorld->colormaps)
     {
-        glBindTexture(GL_TEXTURE_2D, worldpal_texture);
+        gfx_TexBindActive(worldpal_texture);
         memcpy(worldpal_data, sithWorld_g_pCurrentWorld->colormaps->colors, 0x300);
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 1, GL_RGB, GL_UNSIGNED_BYTE, worldpal_data);
     
         if (sithWorld_g_pCurrentWorld->colormaps->lightlevel)
         {
-            glBindTexture(GL_TEXTURE_2D, worldpal_lights_texture);
+            gfx_TexBindActive(worldpal_lights_texture);
             memcpy(worldpal_lights_data, sithWorld_g_pCurrentWorld->colormaps->lightlevel, 0x4000);
             glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 0x40, GL_RED, GL_UNSIGNED_BYTE, worldpal_lights_data);
         }
@@ -1579,14 +1579,14 @@ int std3D_StartScene()
 
     if (memcmp(displaypal_data, stdDisplay_masterPalette, 0x300))
     {
-        glBindTexture(GL_TEXTURE_2D, displaypal_texture);
+        gfx_TexBindActive(displaypal_texture);
         memcpy(displaypal_data, stdDisplay_masterPalette, 0x300);
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 256, 1, GL_RGB, GL_UNSIGNED_BYTE, displaypal_data);
     }
 
 #if 0
     // New random values
-    glBindTexture(GL_TEXTURE_2D, tiledrand_texture);
+    gfx_TexBindActive(tiledrand_texture);
     for (int i = 0; i < 4*4; i++)
     {
         tiledrand_data[i].x = (_frand() * 2.0) - 1.0;
@@ -1901,7 +1901,7 @@ static void std3D_PresentSWWorld(void)
     }
     // Upload the current frame's world pixels EVERY frame (like the menu buffer) — uploading only on
     // (re)create would freeze the world on the first rendered frame.
-    glBindTexture(GL_TEXTURE_2D, std3D_swWorldTexId);
+    gfx_TexBindActive(std3D_swWorldTexId);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RED, GL_UNSIGNED_BYTE, pWorld->sdlSurface->pixels);
 
     glBindFramebuffer(GL_FRAMEBUFFER, std3D_windowFbo);
@@ -1929,7 +1929,7 @@ static void std3D_PresentSWWorld(void)
 
     gfx_TexBind(0, std3D_swWorldTexId);
     gfx_TexBind(1, displaypal_texture);
-    glActiveTexture(GL_TEXTURE0 + 0);
+    gfx_TexUnit(0);
     glUniform1i(programMenu_uniform_tex, 0);
     glUniform1i(programMenu_uniform_displayPalette, 1);
 
@@ -1990,17 +1990,17 @@ void std3D_SetCutsceneFrame(const uint8_t* bgra, int w, int h, int stride)
         std3D_cutsceneTexW = w;
         std3D_cutsceneTexH = h;
     }
-    glActiveTexture(GL_TEXTURE0);
+    gfx_TexUnit(0);
     gfx_TexUpdate2DRows(std3D_cutsceneTex, 0, 0, w, h, GFX_RGBA8_FROM_BGRA, stride / 4, bgra);
     glGenerateMipmap(GL_TEXTURE_2D);
-    glBindTexture(GL_TEXTURE_2D, blank_tex);
+    gfx_TexBindActive(blank_tex);
     std3D_bCutsceneHd = 1;
 }
 
 void std3D_ClearCutsceneFrame(void)
 {
     std3D_bCutsceneHd = 0;
-    if (std3D_cutsceneTex && !Main_bHeadless) glDeleteTextures(1, &std3D_cutsceneTex);
+    if (std3D_cutsceneTex && !Main_bHeadless) gfx_TexDelete(std3D_cutsceneTex);
     std3D_cutsceneTex = 0;
     std3D_cutsceneTexW = std3D_cutsceneTexH = 0;
 }
@@ -2068,7 +2068,7 @@ static void std3D_DrawCutsceneHD(float x, float y, float w, float h)
     glDisableVertexAttribArray(std3D_uiProgram.attribute_v_color);
     glDisableVertexAttribArray(std3D_uiProgram.attribute_v_uv);
 
-    glBindTexture(GL_TEXTURE_2D, blank_tex);
+    gfx_TexBindActive(blank_tex);
     glUseProgram(programMenu);
 }
 
@@ -2331,14 +2331,14 @@ void std3D_DrawMenu()
     gfx_TexBind(1, blank_tex);
     gfx_TexBind(0, blank_tex);
     
-    glActiveTexture(GL_TEXTURE0 + 0);
+    gfx_TexUnit(0);
     gfx_TexUpdate2DRows(Video_menuTexId, 0, 0, Video_menuBuffer.format.width, Video_menuBuffer.format.height, GFX_R8,
                         Video_menuBuffer.sdlSurface->pitch, Video_menuBuffer.sdlSurface->pixels); // Added (remaster): graphics layer
 
     //GLushort data_elements[32 * 3];
     gfx_TexBind(1, displaypal_texture);
 
-    glActiveTexture(GL_TEXTURE0 + 0);
+    gfx_TexUnit(0);
     glUniform1i(programMenu_uniform_tex, 0);
     glUniform1i(programMenu_uniform_displayPalette, 1);
 
@@ -2479,7 +2479,7 @@ void std3D_DrawMapOverlay()
 
     gfx_TexBind(1, displaypal_texture);
 
-    glActiveTexture(GL_TEXTURE0 + 0);
+    gfx_TexUnit(0);
     glUniform1i(programMenu_uniform_tex, 0);
     glUniform1i(programMenu_uniform_displayPalette, 1);
 
@@ -2971,11 +2971,11 @@ void std3D_DrawUIRenderList()
     int do_batch = 0;
 
     int tex_id = tris[0].texture;
-    glActiveTexture(GL_TEXTURE0 + 0);
+    gfx_TexUnit(0);
     if (tex_id == 0)
-        glBindTexture(GL_TEXTURE_2D, blank_tex_white);
+        gfx_TexBindActive(blank_tex_white);
     else
-        glBindTexture(GL_TEXTURE_2D, tex_id);
+        gfx_TexBindActive(tex_id);
 
     if (tris[0].flags) {
         glUniform1f(std3D_uiProgram.uniform_param1, 1.0);
@@ -3002,11 +3002,11 @@ void std3D_DrawUIRenderList()
             }
 
             int tex_id = tris[j].texture;
-            glActiveTexture(GL_TEXTURE0 + 0);
+            gfx_TexUnit(0);
             if (tex_id == 0)
-                glBindTexture(GL_TEXTURE_2D, blank_tex_white);
+                gfx_TexBindActive(blank_tex_white);
             else
-                glBindTexture(GL_TEXTURE_2D, tex_id);
+                gfx_TexBindActive(tex_id);
 
             if (tris[j].flags) {
                 glUniform1f(std3D_uiProgram.uniform_param1, 1.0);
@@ -3048,7 +3048,7 @@ void std3D_DrawUIRenderList()
     }
 
     // Done drawing    
-    glBindTexture(GL_TEXTURE_2D, blank_tex_white);
+    gfx_TexBindActive(blank_tex_white);
 
     glDisableVertexAttribArray(std3D_uiProgram.attribute_coord3d);
     glDisableVertexAttribArray(std3D_uiProgram.attribute_v_color);
@@ -3324,10 +3324,10 @@ static void std3D_GradeUpdateLut(void)
     }
 
     { gfxTex t = std3D_gradeLutTex; gfx_TexFree(&t); } // Added (remaster): graphics layer
-    glActiveTexture(GL_TEXTURE0 + 3);
+    gfx_TexUnit(3);
     { gfxTexDesc td = {GFX_LINEAR, GFX_LINEAR, 0, 0, 0}; std3D_gradeLutTex = gfx_TexCreate3D(size, size, size, GFX_RGB16F, &td, data); }
-    glBindTexture(GL_TEXTURE_3D, 0);
-    glActiveTexture(GL_TEXTURE0);
+    gfx_TexBindActive3D(0);
+    gfx_TexUnit(0);
     free(data);
 
     std3D_gradeLutSize = size;
@@ -3446,7 +3446,7 @@ void std3D_DrawSceneFbo()
         glUniform1f(std3D_ssrUniformRoughness, jkPlayer_reflectionRoughness);
         glUniform1i(std3D_ssrUniformTexMat, 5);
         gfx_TexBind(5, std3D_pFb->tex5);
-        glActiveTexture(GL_TEXTURE0);
+        gfx_TexUnit(0);
         glBlendFunc(GL_ONE, GL_ONE);
         std3D_DrawSimpleTex(&std3D_ssrStage, pOut, std3D_pFb->tex0, std3D_pFb->tex4,
                             bSceneBlur ? std3D_pFb->hazeBlur1.tex : std3D_pFb->tex0, 0.0, 0.0, 0.0, 0);
@@ -3476,18 +3476,18 @@ void std3D_DrawSceneFbo()
                     g[k]->dirty = 0;
                 }
             }
-            glBindTexture(GL_TEXTURE_3D, 0);
+            gfx_TexBindActive3D(0);
             glUseProgram(std3D_fogStage.program);
             for (int k = 0; k < 2; k++)
             {
-                glActiveTexture(GL_TEXTURE0 + 6 + k);
-                glBindTexture(GL_TEXTURE_3D, std3D_fogTex[k]);
+                gfx_TexUnit(6 + k);
+                gfx_TexBindActive3D(std3D_fogTex[k]);
                 glUniform1i(std3D_fogU[FOGU_FINE + k], 6 + k);
                 float sp = g[k]->spacing;
                 glUniform3f(std3D_fogU[FOGU_FORIGIN + 2 * k], (g[k]->origin[0] - 0.5f) * sp, (g[k]->origin[1] - 0.5f) * sp, (g[k]->origin[2] - 0.5f) * sp);
                 glUniform3f(std3D_fogU[FOGU_FSIZE + 2 * k], g[k]->dims[0] * sp, g[k]->dims[1] * sp, g[k]->dims[2] * sp);
             }
-            glActiveTexture(GL_TEXTURE0);
+            gfx_TexUnit(0);
             glUniform4fv(std3D_fogU[FOGU_PROJ], 1, std3D_ssrProj);
             glUniform4fv(std3D_fogU[FOGU_SCREEN], 1, std3D_ssrScreen);
             glUniform3fv(std3D_fogU[FOGU_WX], 1, &std3D_skyWorldAxes[0]);
@@ -3580,10 +3580,10 @@ void std3D_DrawSceneFbo()
             }
             for (int k = 0; k < 2; k++)
             {
-                glActiveTexture(GL_TEXTURE0 + 6 + k);
-                glBindTexture(GL_TEXTURE_3D, 0);
+                gfx_TexUnit(6 + k);
+                gfx_TexBindActive3D(0);
             }
-            glActiveTexture(GL_TEXTURE0);
+            gfx_TexUnit(0);
             glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
             bFogDone = 1;
         }
@@ -3714,7 +3714,7 @@ void std3D_DrawSceneFbo()
         std3D_GradeUpdateLut();
         glUseProgram(std3D_gradeStage.program);
         gfx_TexBind3D(3, std3D_gradeLutSize ? std3D_gradeLutTex : 0);
-        glActiveTexture(GL_TEXTURE0);
+        gfx_TexUnit(0);
         glUniform1i(std3D_gradeUniformLut, 3);
         glUniform1f(std3D_gradeUniformLutSize, (float)std3D_gradeLutSize);
         glUniform3fv(std3D_gradeUniformDomainMin, 1, std3D_gradeLutDomainMin);
@@ -3748,7 +3748,7 @@ void std3D_DrawSceneFbo()
         glEnable(GL_BLEND);
 
         gfx_TexBind3D(3, 0);
-        glActiveTexture(GL_TEXTURE0);
+        gfx_TexUnit(0);
     }
 
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -3757,10 +3757,10 @@ void std3D_DrawSceneFbo()
 void std3D_DoTex(rdDDrawSurface* tex, rdTri* tri, int tris_left)
 {
     if (!tex) {
-        glActiveTexture(GL_TEXTURE0 + 3);
-        glBindTexture(GL_TEXTURE_2D, blank_tex); // emissive
-        glActiveTexture(GL_TEXTURE0 + 4);
-        glBindTexture(GL_TEXTURE_2D, blank_tex); // displace
+        gfx_TexUnit(3);
+        gfx_TexBindActive(blank_tex); // emissive
+        gfx_TexUnit(4);
+        gfx_TexBindActive(blank_tex); // displace
 
         gfx_TexBind(0, blank_tex_white);
         glUniform1i(uniform_tex_mode, TEX_MODE_TEST);
@@ -3768,20 +3768,20 @@ void std3D_DoTex(rdDDrawSurface* tex, rdTri* tri, int tris_left)
         return;
     }
     int tex_id = tex->texture_id;
-    glActiveTexture(GL_TEXTURE0 + 0);
+    gfx_TexUnit(0);
     if (tex_id == 0)
-        glBindTexture(GL_TEXTURE_2D, blank_tex_white);
+        gfx_TexBindActive(blank_tex_white);
     else
-        glBindTexture(GL_TEXTURE_2D, tex_id);
+        gfx_TexBindActive(tex_id);
 
     int emiss_tex_id = tex->emissive_texture_id;
-    glActiveTexture(GL_TEXTURE0 + 3);
+    gfx_TexUnit(3);
     if (emiss_tex_id == 0) {
-        glBindTexture(GL_TEXTURE_2D, blank_tex);
+        gfx_TexBindActive(blank_tex);
     }
     else {
         //printf("emissive tex id %x\n", emiss_tex_id);
-        glBindTexture(GL_TEXTURE_2D, emiss_tex_id);
+        gfx_TexBindActive(emiss_tex_id);
 
         // HACK
         if (tri[0].flags & 0x600) {
@@ -3799,12 +3799,12 @@ void std3D_DoTex(rdDDrawSurface* tex, rdTri* tri, int tris_left)
     }
 
     int displace_tex_id = tex->displacement_texture_id;
-    glActiveTexture(GL_TEXTURE0 + 4);
+    gfx_TexUnit(4);
     if (displace_tex_id == 0) {
-        glBindTexture(GL_TEXTURE_2D, blank_tex);
+        gfx_TexBindActive(blank_tex);
     }
     else {
-        glBindTexture(GL_TEXTURE_2D, displace_tex_id);
+        gfx_TexBindActive(displace_tex_id);
     }
     // Added (remaster): material maps (ORM, normal), when the HD pack provides them.
     gfx_TexBind(5, tex->orm_texture_id ? tex->orm_texture_id : blank_tex);
@@ -3812,7 +3812,7 @@ void std3D_DoTex(rdDDrawSurface* tex, rdTri* tri, int tris_left)
     glUniform1i(uniform_hasOrm, tex->orm_texture_id != 0);
     glUniform1i(uniform_hasNormal, tex->normal_texture_id != 0);
     glUniform1i(uniform_surfFx, tex->surf_fx > 0 ? tex->surf_fx : 0);
-    glActiveTexture(GL_TEXTURE0 + 4);
+    gfx_TexUnit(4);
     //if (tex->emissive_factor[0] != 0.0 || tex->emissive_factor[1] != 0.0 || tex->emissive_factor[2] != 0.0)
     //    stdPlatform_Printf("%f %f %f\n", tex->emissive_factor[0], tex->emissive_factor[1], tex->emissive_factor[2]);
     float emissive_mult = (jkPlayer_enableBloom ? 1.0 : 5.0);
@@ -3823,14 +3823,14 @@ void std3D_DoTex(rdDDrawSurface* tex, rdTri* tri, int tris_left)
         //tex->displacement_factor = -0.4;
     }
     glUniform1f(uniform_displacement_factor, tex->displacement_factor);
-    glActiveTexture(GL_TEXTURE0 + 0);
+    gfx_TexUnit(0);
 
     if (!jkPlayer_enableTextureFilter)
         glUniform1i(uniform_tex_mode, tex->is_16bit ? TEX_MODE_16BPP : TEX_MODE_WORLDPAL);
     else
         glUniform1i(uniform_tex_mode, tex->is_16bit ? TEX_MODE_BILINEAR_16BPP : TEX_MODE_BILINEAR);
     
-     glActiveTexture(GL_TEXTURE0 + 0);
+     gfx_TexUnit(0);
 
     if (tex_id == 0)
         glUniform1i(uniform_tex_mode, TEX_MODE_TEST);
@@ -4056,7 +4056,7 @@ void std3D_DrawRenderList()
                     glUniform1i(uniform_lmData, 9);
                     gfx_TexBind(8, std3D_lmAtlas);
                     gfx_TexBind(9, std3D_lmData);
-                    glActiveTexture(GL_TEXTURE0);
+                    gfx_TexUnit(0);
                 }
 
                 const sithSkyPreset* sp = sithSky_GetActive();
@@ -4075,7 +4075,7 @@ void std3D_DrawRenderList()
                     glUniform4f(uniform_skyFlash, fdir[0], fdir[1], fdir[2], flash);
                     glUniform1i(uniform_skyPano, 7);
                     gfx_TexBind(7, std3D_skyPano.tex);
-                    glActiveTexture(GL_TEXTURE0);
+                    gfx_TexUnit(0);
                     glUniform1i(uniform_skyOn, 1);
                 }
             }
@@ -4371,7 +4371,7 @@ void std3D_DrawRenderList()
 #endif
         
     // Done drawing    
-    glBindTexture(GL_TEXTURE_2D, worldpal_texture);
+    gfx_TexBindActive(worldpal_texture);
     glCullFace(GL_FRONT);
     
     std3D_ResetRenderList();
@@ -4398,7 +4398,7 @@ void std3D_UnloadAllTextures()
 {
 #ifndef SDL2_RENDER
     if (!Main_bHeadless) {
-        glDeleteTextures(std3D_loadedTexturesAmt, std3D_aLoadedTextures);
+        for (size_t k = 0; k < std3D_loadedTexturesAmt; k++) gfx_TexDelete(std3D_aLoadedTextures[k]); // Added (remaster): graphics layer
     }
     std3D_loadedTexturesAmt = 0;
 #else
@@ -4655,7 +4655,7 @@ int std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is_alph
     texture->displacement_data = NULL;
     texture->emissive_data = NULL;
 
-    glBindTexture(GL_TEXTURE_2D, blank_tex);
+    gfx_TexBindActive(blank_tex);
     
     return 1;
 }
@@ -4932,7 +4932,7 @@ int std3D_AddBitmapToTextureCache(stdBitmap *texture, int mipIdx, int is_alpha_t
     texture->aTextureIds[mipIdx] = image_texture;
     texture->abLoadedToGPU[mipIdx] = 1;
 
-    glBindTexture(GL_TEXTURE_2D, blank_tex);
+    gfx_TexBindActive(blank_tex);
     
     return 1;
 }
@@ -4976,7 +4976,7 @@ void std3D_UpdateSettings()
     for (int i = 0; i < STD3D_MAX_TEXTURES; i++)
     {
         if (!std3D_aUITextures[i]) continue;
-        glBindTexture(GL_TEXTURE_2D, std3D_aUITextures[i]);
+        gfx_TexBindActive(std3D_aUITextures[i]);
 
         if (jkPlayer_enableTextureFilter)
         {
@@ -4992,7 +4992,7 @@ void std3D_UpdateSettings()
     }
 #endif
 
-    glBindTexture(GL_TEXTURE_2D, blank_tex);
+    gfx_TexBindActive(blank_tex);
 }
 
 // Added
@@ -5113,7 +5113,7 @@ void std3D_PurgeSurfaceRefs(rdDDrawSurface *texture)
 
 void std3D_PurgeTextureEntry(int i) {
     if (std3D_aLoadedTextures[i]) {
-        glDeleteTextures(1, &std3D_aLoadedTextures[i]);
+        gfx_TexDelete(std3D_aLoadedTextures[i]);
         std3D_aLoadedTextures[i] = 0;
     }
 
@@ -5141,20 +5141,20 @@ void std3D_PurgeTextureEntry(int i) {
     }
 
     if (tex->emissive_texture_id != 0) {
-        glDeleteTextures(1, &tex->emissive_texture_id);
+        gfx_TexDelete(tex->emissive_texture_id);
         tex->emissive_texture_id = 0;
     }
 
     if (tex->orm_texture_id != 0) { // Added (remaster)
-        glDeleteTextures(1, &tex->orm_texture_id);
+        gfx_TexDelete(tex->orm_texture_id);
         tex->orm_texture_id = 0;
     }
     if (tex->normal_texture_id != 0) { // Added (remaster)
-        glDeleteTextures(1, &tex->normal_texture_id);
+        gfx_TexDelete(tex->normal_texture_id);
         tex->normal_texture_id = 0;
     }
     if (tex->displacement_texture_id != 0) {
-        glDeleteTextures(1, &tex->displacement_texture_id);
+        gfx_TexDelete(tex->displacement_texture_id);
         tex->displacement_texture_id = 0;
     }
 
@@ -5175,7 +5175,7 @@ void std3D_PurgeTextureEntry(int i) {
 
 void std3D_PurgeUIEntry(int i, int idx) {
     if (std3D_aUITextures[i]) {
-        glDeleteTextures(1, &std3D_aUITextures[i]);
+        gfx_TexDelete(std3D_aUITextures[i]);
         std3D_aUITextures[i] = 0;
     }
 

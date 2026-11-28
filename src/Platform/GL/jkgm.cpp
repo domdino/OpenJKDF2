@@ -805,7 +805,7 @@ int jkgm_std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is
         // uploads.
         const JkgmScopedPixelUnpack pixel_unpack;
         GLuint image_texture = 0; // Added (remaster): created at upload (graphics layer)
-        glActiveTexture(GL_TEXTURE0);
+        gfx_TexUnit(0);
 
         texture->emissive_texture_id = 0;
         texture->displacement_texture_id = 0;
@@ -839,7 +839,7 @@ int jkgm_std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is
             {
                 texture->albedo_data = NULL;
                 entry->albedo_data = NULL;
-                glDeleteTextures(1, &image_texture);
+                gfx_TexDelete(image_texture);
                 if (data) {
                     free(data);
                 }
@@ -893,7 +893,7 @@ int jkgm_std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is
             {
                 texture->emissive_data = NULL;
                 entry->emissive_data = NULL;
-                glDeleteTextures(1, &emiss_texture);
+                gfx_TexDelete(emiss_texture);
                 if (data) {
                     free(data);
                 }
@@ -930,7 +930,7 @@ int jkgm_std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is
             {
                 texture->displacement_data = NULL;
                 entry->displacement_data = NULL;
-                glDeleteTextures(1, &displace_texture);
+                gfx_TexDelete(displace_texture);
                 if (data) {
                     free(data);
                 }
@@ -957,7 +957,7 @@ int jkgm_std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is
         texture->surf_fx = -1; // Added (remaster): looked up by name on first use
         texture->texture_loaded = 1;
 
-        glBindTexture(GL_TEXTURE_2D, worldpal_texture);
+        gfx_TexBindActive(worldpal_texture);
 
         pRdTexture->has_jkgm_override = 1;
         return 1;

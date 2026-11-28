@@ -137,6 +137,27 @@ void gfx_TexBind3D(int unit, gfxTex t)
     glBindTexture(GL_TEXTURE_3D, t);
 }
 
+void gfx_TexUnit(int unit)
+{
+    glActiveTexture(GL_TEXTURE0 + unit);
+}
+
+void gfx_TexBindActive(gfxTex t)
+{
+    glBindTexture(GL_TEXTURE_2D, t);
+}
+
+void gfx_TexBindActive3D(gfxTex t)
+{
+    glBindTexture(GL_TEXTURE_3D, t);
+}
+
+void gfx_TexDelete(gfxTex t)
+{
+    GLuint id = t;
+    if (id) glDeleteTextures(1, &id);
+}
+
 void gfx_TexFree(gfxTex* t)
 {
     if (t && *t) {

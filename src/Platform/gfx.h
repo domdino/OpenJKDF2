@@ -59,11 +59,18 @@ void gfx_TexUpdate2D(gfxTex t, int x, int y, int w, int h, gfxFormat fmt, const 
 void gfx_TexUpdate2DRows(gfxTex t, int x, int y, int w, int h, gfxFormat fmt, int rowPixels, const void* data);
 // Rebuild the mip chain from level 0.
 void gfx_TexGenMips(gfxTex t);
-// Bind for sampling on a texture unit (0 unbinds).
+// Bind for sampling on a texture unit (0 unbinds). Leaves that unit selected.
 void gfx_TexBind(int unit, gfxTex t);
 void gfx_TexBind3D(int unit, gfxTex t);
+// OpenGL-style selected unit: gfx_TexUnit selects one, gfx_TexBindActive(3D) binds to it.
+// (Kept so std3D's existing binding order carries over exactly; a backend tracks the unit.)
+void gfx_TexUnit(int unit);
+void gfx_TexBindActive(gfxTex t);
+void gfx_TexBindActive3D(gfxTex t);
 // Free; sets *t to 0.
 void gfx_TexFree(gfxTex* t);
+// Free without touching the caller's handle (where the old code kept the stale number).
+void gfx_TexDelete(gfxTex t);
 
 #ifdef __cplusplus
 }

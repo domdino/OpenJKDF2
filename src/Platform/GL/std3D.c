@@ -338,34 +338,31 @@ void std3D_generateIntermediateFbo(int32_t width, int32_t height, std3DIntermedi
 
     gfx_TexUnit(0);
 
-    glGenFramebuffers(1, &pFbo->fbo);
-    glBindFramebuffer(GL_FRAMEBUFFER, pFbo->fbo);
+    pFbo->fbo = gfx_TargetCreate();
+    gfx_TargetBind(pFbo->fbo);
     
     // Set up our framebuffer texture
     gfxTexDesc td = {GFX_LINEAR, GFX_LINEAR, 0, 1, 1}; // Added (remaster): graphics layer
     pFbo->tex = gfx_TexCreate2D(width, height, isFloat ? GFX_RGBA16F : GFX_RGBA8, &td, NULL);
     
     // Attach fbTex to our currently bound framebuffer fb
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, pFbo->tex, 0);
+    gfx_TargetAttachColor(0, pFbo->tex);
 
     // Set up our render buffer
-    glGenRenderbuffers(1, &pFbo->rbo);
-    glBindRenderbuffer(GL_RENDERBUFFER, pFbo->rbo);
-    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, width, height);
-    glBindRenderbuffer(GL_RENDERBUFFER, 0);
+    pFbo->rbo = gfx_DepthBufCreate(width, height);
     
     // Bind it to our framebuffer fb
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, pFbo->rbo);
-    if(glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+    gfx_TargetAttachDepth(pFbo->rbo);
+    if(!gfx_TargetComplete())
         stdPlatform_Printf("std3D: ERROR, Framebuffer is incomplete!\n");
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    gfx_TargetBind(0);
 }
 
 void std3D_deleteIntermediateFbo(std3DIntermediateFbo* pFbo)
 {
-    glDeleteFramebuffers(1, &pFbo->fbo);
+    gfx_TargetDelete(pFbo->fbo);
     gfx_TexDelete(pFbo->tex);
-    glDeleteRenderbuffers(1, &pFbo->rbo);
+    gfx_DepthBufDelete(pFbo->rbo);
 }
 
 // Added (remaster): reflections need per-pixel lighting (they reuse its position/normal rebuild).
@@ -386,8 +383,7 @@ static int std3D_GBufferActive()
 
 static void std3D_SetSceneDrawBuffers()
 {
-    static const GLenum bufs[6] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2, GL_COLOR_ATTACHMENT3, GL_COLOR_ATTACHMENT4, GL_COLOR_ATTACHMENT5};
-    glDrawBuffers(std3D_GBufferActive() ? 6 : (jkPlayer_enableSSAO ? 4 : 2), bufs);
+    gfx_TargetDrawCount(std3D_GBufferActive() ? 6 : (jkPlayer_enableSSAO ? 4 : 2)); // Added (remaster): graphics layer
 }
 
 void std3D_generateFramebuffer(int32_t width, int32_t height, std3DFramebuffer* pFb)
@@ -400,8 +396,8 @@ void std3D_generateFramebuffer(int32_t width, int32_t height, std3DFramebuffer* 
 
     gfx_TexUnit(0);
 
-    glGenFramebuffers(1, &pFb->fbo);
-    glBindFramebuffer(GL_FRAMEBUFFER, pFb->fbo);
+    pFb->fbo = gfx_TargetCreate();
+    gfx_TargetBind(pFb->fbo);
     
     // Set up our framebuffer texture
     // Added (remaster): cap the mip chain. The haze pass builds mips of this every frame and
@@ -409,48 +405,45 @@ void std3D_generateFramebuffer(int32_t width, int32_t height, std3DFramebuffer* 
     { gfxTexDesc td = {GFX_LINEAR, GFX_LINEAR, 0, 2, 0}; pFb->tex0 = gfx_TexCreate2D(width, height, GFX_RGBA8, &td, NULL); }
     
     // Attach fbTex to our currently bound framebuffer fb
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, pFb->tex0, 0);
+    gfx_TargetAttachColor(0, pFb->tex0);
 
     // Set up our emissive fb texture
     { gfxTexDesc td = {GFX_LINEAR, GFX_LINEAR, 0, 1, 1}; pFb->tex1 = gfx_TexCreate2D(width, height, GFX_RGBA16F, &td, NULL); }
     
     // Attach fbTex to our currently bound framebuffer fb
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, pFb->tex1, 0);
+    gfx_TargetAttachColor(1, pFb->tex1);
 
     // Set up our position fb texture
     { gfxTexDesc td = {GFX_NEAREST, GFX_NEAREST, 0, 0, 0}; pFb->tex2 = gfx_TexCreate2D(width, height, GFX_RGBA16F, &td, NULL); }
 
     // Attach fbTex to our currently bound framebuffer fb
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT2, GL_TEXTURE_2D, pFb->tex2, 0);
+    gfx_TargetAttachColor(2, pFb->tex2);
 
     // Set up our normal fb texture
     { gfxTexDesc td = {GFX_NEAREST, GFX_NEAREST, 0, 0, 0}; pFb->tex3 = gfx_TexCreate2D(width, height, GFX_RGBA16F, &td, NULL); }
     
     // Attach fbTex to our currently bound framebuffer fb
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT3, GL_TEXTURE_2D, pFb->tex3, 0);
+    gfx_TargetAttachColor(3, pFb->tex3);
 
     // Added (remaster): reflection data target. Only drawn to when reflections are on.
     { gfxTexDesc td = {GFX_NEAREST, GFX_NEAREST, 0, 0, 0}; pFb->tex4 = gfx_TexCreate2D(width, height, GFX_RGBA16F, &td, NULL); }
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT4, GL_TEXTURE_2D, pFb->tex4, 0);
+    gfx_TargetAttachColor(4, pFb->tex4);
 
     // Added (remaster): material target (roughness, metalness) for the reflection pass.
     { gfxTexDesc td = {GFX_NEAREST, GFX_NEAREST, 0, 0, 0}; pFb->tex5 = gfx_TexCreate2D(width, height, GFX_RGBA8, &td, NULL); }
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT5, GL_TEXTURE_2D, pFb->tex5, 0);
+    gfx_TargetAttachColor(5, pFb->tex5);
 
     // Set up our render buffer
-    glGenRenderbuffers(1, &pFb->rbo);
-    glBindRenderbuffer(GL_RENDERBUFFER, pFb->rbo);
-    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, width, height);
-    glBindRenderbuffer(GL_RENDERBUFFER, 0);
+    pFb->rbo = gfx_DepthBufCreate(width, height);
     
     // Bind it to our framebuffer fb
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, pFb->rbo);
-    if(glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+    gfx_TargetAttachDepth(pFb->rbo);
+    if(!gfx_TargetComplete())
         stdPlatform_Printf("std3D: ERROR, Framebuffer is incomplete!\n");
 
     std3D_SetSceneDrawBuffers();
 
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    gfx_TargetBind(0);
 
     if (jkPlayer_enableSSAO)
     {
@@ -530,14 +523,14 @@ void std3D_generateFramebuffer(int32_t width, int32_t height, std3DFramebuffer* 
 
 void std3D_deleteFramebuffer(std3DFramebuffer* pFb)
 {
-    glDeleteFramebuffers(1, &pFb->fbo);
+    gfx_TargetDelete(pFb->fbo);
     gfx_TexDelete(pFb->tex0);
     gfx_TexDelete(pFb->tex1);
     gfx_TexDelete(pFb->tex2);
     gfx_TexDelete(pFb->tex3);
     gfx_TexDelete(pFb->tex4); // Added (remaster)
     gfx_TexDelete(pFb->tex5);
-    glDeleteRenderbuffers(1, &pFb->rbo);
+    gfx_DepthBufDelete(pFb->rbo);
 
     std3D_deleteIntermediateFbo(&pFb->blur1);
     std3D_deleteIntermediateFbo(&pFb->blur2);
@@ -622,7 +615,7 @@ int init_resources()
 
     memset(std3D_aUITextures, 0, sizeof(std3D_aUITextures));
 
-    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &std3D_windowFbo);
+    std3D_windowFbo = gfx_TargetCurrent(); // Added (remaster): graphics layer
 
 
     int32_t tex_w = Window_xSize;
@@ -863,10 +856,8 @@ static float std3D_maxAniso = -1.0f;
 static float std3D_TrueColorAniso(void)
 {
     if (std3D_maxAniso < 0.0f) {
-        GLfloat v = 1.0f;
-        while (glGetError() != GL_NO_ERROR) {}
-        glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &v);
-        std3D_maxAniso = (glGetError() == GL_NO_ERROR && v > 1.0f) ? (v > 16.0f ? 16.0f : v) : 1.0f;
+        float v = gfx_MaxAnisotropy(); // Added (remaster): graphics layer
+        std3D_maxAniso = v > 16.0f ? 16.0f : v;
         stdPlatform_Printf("std3D: anisotropic filtering max %.0fx\n", std3D_maxAniso);
     }
     // r_anisotropy (default 8) caps it: 16x cost real time with HD textures for little gain.
@@ -1058,9 +1049,9 @@ static void std3D_SkyUpdatePanorama(void)
         if (dbg < 0) { const char* e = getenv("OPENJKDF2_SKY_DEBUG"); dbg = (e && e[0] == '1'); }
         if (dbg && !std3D_skyFilled) {
             static float px[STD3D_SKY_PANO_W * 4];
-            glBindFramebuffer(GL_FRAMEBUFFER, std3D_skyPano.fbo);
+            gfx_TargetBind(std3D_skyPano.fbo);
             for (int row = 0; row < STD3D_SKY_PANO_H; row += STD3D_SKY_PANO_H / 8) {
-                glReadPixels(0, row, STD3D_SKY_PANO_W, 1, GL_RGBA, GL_FLOAT, px);
+                gfx_ReadPixelsRGBAf(0, row, STD3D_SKY_PANO_W, 1, px);
                 float mn[4] = {1e9, 1e9, 1e9, 1e9}, mx[4] = {-1e9, -1e9, -1e9, -1e9}, meanT = 0.0f;
                 for (int i = 0; i < STD3D_SKY_PANO_W; i++) { meanT += px[i*4+3]; for (int c = 0; c < 4; c++) {
                     float v = px[i*4+c]; if (v < mn[c]) mn[c] = v; if (v > mx[c]) mx[c] = v; } }
@@ -1074,7 +1065,7 @@ static void std3D_SkyUpdatePanorama(void)
                 static float rowpx[STD3D_SKY_PANO_W * 4];
                 static unsigned char out[STD3D_SKY_PANO_W / 2 * 3];
                 for (int row = STD3D_SKY_PANO_H - 2; row >= 0; row -= 2) {
-                    glReadPixels(0, row, STD3D_SKY_PANO_W, 1, GL_RGBA, GL_FLOAT, rowpx);
+                    gfx_ReadPixelsRGBAf(0, row, STD3D_SKY_PANO_W, 1, rowpx);
                     for (int i = 0; i < STD3D_SKY_PANO_W / 2; i++) for (int c = 0; c < 3; c++) {
                         float v = rowpx[i*8+c] * p->exposure + 0.25f * rowpx[i*8+3]; // clear sky shows as dark grey
                         v = v / (1.0f + v);
@@ -1084,7 +1075,7 @@ static void std3D_SkyUpdatePanorama(void)
                 }
                 fclose(f);
             }
-            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            gfx_TargetBind(0);
         }
     }
     std3D_skyFilled = 1;
@@ -1497,7 +1488,7 @@ int std3D_StartScene()
 
     std3D_SkyUpdatePanorama(); // Added (remaster): volumetric sky, before the scene is bound
 
-    glBindFramebuffer(GL_FRAMEBUFFER, std3D_pFb->fbo);
+    gfx_TargetBind(std3D_pFb->fbo);
     std3D_SetSceneDrawBuffers(); // so the clear below covers tex2-3 when SSAO was just turned on
     gfx_Enable(GFX_STATE_BLEND, 1);
     gfx_Enable(GFX_STATE_DEPTH_TEST, 1);
@@ -1842,7 +1833,7 @@ static void std3D_PresentSWWorld(void)
     gfx_TexBindActive(std3D_swWorldTexId);
     gfx_TexUpdate2DRows(std3D_swWorldTexId, 0, 0, w, h, GFX_R8, pWorld->sdlSurface->pitch, pWorld->sdlSurface->pixels); // Added (remaster): graphics layer
 
-    glBindFramebuffer(GL_FRAMEBUFFER, std3D_windowFbo);
+    gfx_TargetBind(std3D_windowFbo);
     gfx_DepthWrite(1);
     gfx_CullFace(GFX_CULL_FRONT);
     gfx_BlendFunc(GFX_BF_SRC_ALPHA, GFX_BF_ONE_MINUS_SRC_ALPHA);
@@ -1891,7 +1882,7 @@ static void std3D_PresentSWWorld(void)
             -(width / 2) * scaleX, (height / 2) * scaleY, -1, 1
         };
         gfx_UniformMatrix4fv(programMenu_uniform_mvp, 1, GL_FALSE, d3dmat);
-        glViewport(0, 0, width, height);
+        gfx_Viewport(0, 0, width, height);
     }
 
     menu_data_elements[0] = GL_tmpTris[0].v1;
@@ -1930,7 +1921,7 @@ void std3D_SetCutsceneFrame(const uint8_t* bgra, int w, int h, int stride)
     }
     gfx_TexUnit(0);
     gfx_TexUpdate2DRows(std3D_cutsceneTex, 0, 0, w, h, GFX_RGBA8_FROM_BGRA, stride / 4, bgra);
-    glGenerateMipmap(GL_TEXTURE_2D);
+    gfx_TexGenMipsActive();
     gfx_TexBindActive(blank_tex);
     std3D_bCutsceneHd = 1;
 }
@@ -1981,7 +1972,7 @@ static void std3D_DrawCutsceneHD(float x, float y, float w, float h)
     };
 
     gfx_ProgramUse(std3D_uiProgram.program);
-    glViewport(0, 0, Window_xSize, Window_ySize);
+    gfx_Viewport(0, 0, Window_xSize, Window_ySize);
     gfx_BlendFunc(GFX_BF_ONE, GFX_BF_ZERO);
     gfx_UniformMatrix4fv(std3D_uiProgram.uniform_mvp, 1, GL_FALSE, d3dmat);
     gfx_Uniform2f(std3D_uiProgram.uniform_iResolution, width, height);
@@ -2027,7 +2018,7 @@ void std3D_DrawMenu()
     std3D_PresentSWWorld();
 #endif
 
-    glBindFramebuffer(GL_FRAMEBUFFER, std3D_windowFbo);
+    gfx_TargetBind(std3D_windowFbo);
     gfx_DepthWrite(1);
     gfx_CullFace(GFX_CULL_FRONT);
     gfx_BlendFunc(GFX_BF_SRC_ALPHA, GFX_BF_ONE_MINUS_SRC_ALPHA);
@@ -2315,7 +2306,7 @@ void std3D_DrawMenu()
     };
     
     gfx_UniformMatrix4fv(programMenu_uniform_mvp, 1, GL_FALSE, d3dmat);
-    glViewport(0, 0, width, height);
+    gfx_Viewport(0, 0, width, height);
 
     }
     
@@ -2354,7 +2345,7 @@ void std3D_DrawMapOverlay()
 
     //glFlush();
 
-    glBindFramebuffer(GL_FRAMEBUFFER, std3D_windowFbo);
+    gfx_TargetBind(std3D_windowFbo);
     gfx_DepthWrite(1);
     gfx_CullFace(GFX_CULL_FRONT);
     gfx_BlendFunc(GFX_BF_SRC_ALPHA, GFX_BF_ONE_MINUS_SRC_ALPHA);
@@ -2427,7 +2418,7 @@ void std3D_DrawMapOverlay()
     };
     
     gfx_UniformMatrix4fv(programMenu_uniform_mvp, 1, GL_FALSE, d3dmat);
-    glViewport(0, 0, width, height);
+    gfx_Viewport(0, 0, width, height);
 
     }
     
@@ -2727,7 +2718,7 @@ void std3D_DrawUIRenderList()
     //glFlush();
 
     //printf("Draw render list\n");
-    glBindFramebuffer(GL_FRAMEBUFFER, std3D_windowFbo);
+    gfx_TargetBind(std3D_windowFbo);
     gfx_DepthWrite(1);
     gfx_CullFace(GFX_CULL_FRONT);
     gfx_BlendFunc(GFX_BF_ONE, GFX_BF_ONE_MINUS_SRC_ALPHA);
@@ -2788,7 +2779,7 @@ void std3D_DrawUIRenderList()
     };
     
     gfx_UniformMatrix4fv(std3D_uiProgram.uniform_mvp, 1, GL_FALSE, d3dmat);
-    glViewport(0, 0, width, height);
+    gfx_Viewport(0, 0, width, height);
     gfx_Uniform2f(std3D_uiProgram.uniform_iResolution, internalWidth, internalHeight);
 
     float param1 = 1.0;
@@ -2921,7 +2912,7 @@ void std3D_DrawUIRenderList()
 
 void std3D_DrawSimpleTex(std3DSimpleTexStage* pStage, std3DIntermediateFbo* pFbo, GLuint texId, GLuint texId2, GLuint texId3, flex_t param1, flex_t param2, flex_t param3, int gen_mips)
 {
-    glBindFramebuffer(GL_FRAMEBUFFER, pFbo->fbo);
+    gfx_TargetBind(pFbo->fbo);
     gfx_DepthTest(GFX_DEPTH_ALWAYS);
     gfx_ProgramUse(pStage->program);
     
@@ -2981,13 +2972,13 @@ void std3D_DrawSimpleTex(std3DSimpleTexStage* pStage, std3DIntermediateFbo* pFbo
     
     gfx_TexBind(0, texId);
     if (gen_mips)
-        glGenerateMipmap(GL_TEXTURE_2D);
+        gfx_TexGenMipsActive();
     gfx_TexBind(1, texId2 ? texId2 : blank_tex);
     if (texId2 && gen_mips)
-        glGenerateMipmap(GL_TEXTURE_2D);
+        gfx_TexGenMipsActive();
     gfx_TexBind(2, texId3 ? texId3 : blank_tex);
     if (texId3 && gen_mips)
-        glGenerateMipmap(GL_TEXTURE_2D);
+        gfx_TexGenMipsActive();
 
     GLushort data_elements[32 * 3];
 
@@ -3016,7 +3007,7 @@ void std3D_DrawSimpleTex(std3DSimpleTexStage* pStage, std3DIntermediateFbo* pFbo
     };
     
     gfx_UniformMatrix4fv(pStage->uniform_mvp, 1, GL_FALSE, d3dmat);
-    glViewport(0, 0, width, height);
+    gfx_Viewport(0, 0, width, height);
     gfx_Uniform2f(pStage->uniform_iResolution, pFbo->iw, pFbo->ih);
 
     gfx_Uniform1f(pStage->uniform_param1, param1);
@@ -3203,7 +3194,7 @@ void std3D_DrawSceneFbo()
     
     gfx_BlendEquationAdd();
 
-    glBindFramebuffer(GL_FRAMEBUFFER, std3D_pFb->window.fbo);
+    gfx_TargetBind(std3D_pFb->window.fbo);
     gfx_Clear(1, 0);
 
     static float frameNum = 1.0;
@@ -3232,7 +3223,7 @@ void std3D_DrawSceneFbo()
     std3DIntermediateFbo* pOut = draw_grade ? &std3D_pFb->grade : &std3D_pFb->window;
     if (draw_grade)
     {
-        glBindFramebuffer(GL_FRAMEBUFFER, std3D_pFb->grade.fbo);
+        gfx_TargetBind(std3D_pFb->grade.fbo);
         gfx_ClearColor(0.0f, 0.0f, 0.0f, 0.0f);
         gfx_Clear(1, 0);
     }
@@ -3244,24 +3235,24 @@ void std3D_DrawSceneFbo()
 
     if (draw_bloom)
     {
-        glBindFramebuffer(GL_FRAMEBUFFER, std3D_pFb->blur1.fbo);
+        gfx_TargetBind(std3D_pFb->blur1.fbo);
         gfx_Clear(1, 0);
-        glBindFramebuffer(GL_FRAMEBUFFER, std3D_pFb->blur2.fbo);
+        gfx_TargetBind(std3D_pFb->blur2.fbo);
         gfx_Clear(1, 0);
-        glBindFramebuffer(GL_FRAMEBUFFER, std3D_pFb->blur3.fbo);
+        gfx_TargetBind(std3D_pFb->blur3.fbo);
         gfx_Clear(1, 0);
-        glBindFramebuffer(GL_FRAMEBUFFER, std3D_pFb->blur4.fbo);
+        gfx_TargetBind(std3D_pFb->blur4.fbo);
         gfx_Clear(1, 0);
-        //glBindFramebuffer(GL_FRAMEBUFFER, std3D_pFb->blurBlend.fbo);
+        //gfx_TargetBind(std3D_pFb->blurBlend.fbo);
         //gfx_Clear(1, 0);
     }
 
     // Clear SSAO stuff
     if (draw_ssao)
     {
-        glBindFramebuffer(GL_FRAMEBUFFER, std3D_pFb->ssaoBlur1.fbo);
+        gfx_TargetBind(std3D_pFb->ssaoBlur1.fbo);
         gfx_Clear(1, 0);
-        glBindFramebuffer(GL_FRAMEBUFFER, std3D_pFb->ssaoBlur2.fbo);
+        gfx_TargetBind(std3D_pFb->ssaoBlur2.fbo);
         gfx_Clear(1, 0);
     }
 
@@ -3520,7 +3511,7 @@ void std3D_DrawSceneFbo()
             gfx_Enable(GFX_STATE_BLEND, 0);
             std3D_DrawSimpleTex(&std3D_shaftSrcStage, &std3D_pFb->shaftSrc, std3D_pFb->tex1, std3D_pFb->tex4, std3D_pFb->tex0, 0.0, 0.0, 0.0, 0);
             gfx_ProgramUse(std3D_shaftStage.program);
-            glBindFramebuffer(GL_FRAMEBUFFER, std3D_pFb->shaft.fbo);
+            gfx_TargetBind(std3D_pFb->shaft.fbo);
             gfx_ClearColor(0.0f, 0.0f, 0.0f, 0.0f);
             gfx_Clear(1, 0);
             std3D_DrawSimpleTex(&std3D_shaftStage, &std3D_pFb->shaft, std3D_pFb->shaftSrc.tex, std3D_pFb->tex4, 0, jkPlayer_shaftStrength, 0.0, 0.0, 0);
@@ -3703,7 +3694,7 @@ void std3D_DrawRenderList()
     if (Main_bHeadless) return;
 
     //printf("Draw render list\n");
-    glBindFramebuffer(GL_FRAMEBUFFER, std3D_pFb->fbo);
+    gfx_TargetBind(std3D_pFb->fbo);
     gfx_ProgramUse(programDefault);
 
     std3D_SetSceneDrawBuffers();
@@ -3808,7 +3799,7 @@ void std3D_DrawRenderList()
     };
     
     gfx_UniformMatrix4fv(uniform_mvp, 1, GL_FALSE, d3dmat);
-    glViewport(0, 0, width, height);
+    gfx_Viewport(0, 0, width, height);
     
     }
 
@@ -4333,7 +4324,7 @@ int std3D_ClearZBuffer()
     rdZRaster_ClearZBuffer();
 #endif
     gfx_DepthWrite(1);
-    glBindFramebuffer(GL_FRAMEBUFFER, std3D_pFb->fbo);
+    gfx_TargetBind(std3D_pFb->fbo);
     gfx_Clear(0, 1);
     return 1;
 }
@@ -4888,11 +4879,9 @@ void std3D_Screenshot(const char* pFpath)
     std3D_ScreenshotJob* pJob = (std3D_ScreenshotJob*)malloc(sizeof(std3D_ScreenshotJob));
     uint8_t* data = (uint8_t*)malloc(w * h * 3 * sizeof(uint8_t));
     if (!pJob || !data) { free(pJob); free(data); return; }
-    glBindFramebuffer(GL_FRAMEBUFFER, std3D_windowFbo);
-    if (!std3D_windowFbo) glReadBuffer(GL_BACK);
-    glPixelStorei(GL_PACK_ALIGNMENT, 1); // Fixed: rows are tight, widths like 1366 overflowed
-    glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, data);
-    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    gfx_TargetBind(std3D_windowFbo);
+    if (!std3D_windowFbo) gfx_ReadWindowBack();
+    gfx_ReadPixelsRGB8(0, 0, w, h, data); // rows tight (widths like 1366 overflowed with 4-byte rows)
 
     stdString_SafeStrCopy(pJob->aPath, pFpath, sizeof(pJob->aPath));
     pJob->w = w;
@@ -4916,9 +4905,9 @@ void std3D_ScreenshotWindow(const char* pFpath)
     int w = Window_xSize, h = Window_ySize;
     if (w <= 0 || h <= 0) return;
     uint8_t* data = (uint8_t*)malloc(w * h * 3 * sizeof(uint8_t));
-    glBindFramebuffer(GL_FRAMEBUFFER, std3D_windowFbo);
-    glReadBuffer(GL_BACK);
-    glReadPixels(0, 0, w, h, GL_RGB, GL_UNSIGNED_BYTE, data);
+    gfx_TargetBind(std3D_windowFbo);
+    gfx_ReadWindowBack();
+    gfx_ReadPixelsRGB8(0, 0, w, h, data); // Added (remaster): rows tight, as in std3D_Screenshot
     // jkgm_write_png already emits rows bottom-to-top, matching glReadPixels' bottom-left origin, so
     // pass the raw buffer (no manual flip) — exactly like std3D_Screenshot.
     jkgm_write_png(pFpath, w, h, data);

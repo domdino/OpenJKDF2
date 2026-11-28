@@ -1,6 +1,6 @@
 # Metal stage 3: the native Metal renderer, design
 
-Status: design (2026-11-28). Follows docs/metal-plan.md (stages 1 and 2 done: MetalFX upscaling on top of OpenGL).
+Status: step 1 done (2026-11-28): the renderer runs entirely through the graphics layer (src/Platform/gfx.h, gfx_gl.c), pixel-checked slice by slice. Next: step 2, the Metal window and present. Follows docs/metal-plan.md (stages 1 and 2 done: MetalFX upscaling on top of OpenGL).
 
 ## What has to move
 

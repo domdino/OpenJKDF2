@@ -298,3 +298,52 @@ void gfx_Clear(int color, int depth)
     GLbitfield m = (color ? GL_COLOR_BUFFER_BIT : 0) | (depth ? GL_DEPTH_BUFFER_BIT : 0);
     if (m) glClear(m);
 }
+
+// ---- slice 5: render targets ---------------------------------------------------------------
+
+gfxTarget gfx_TargetCreate(void)
+{
+    GLuint f = 0;
+    glGenFramebuffers(1, &f);
+    glBindFramebuffer(GL_FRAMEBUFFER, f);
+    return f;
+}
+void gfx_TargetBind(gfxTarget t) { glBindFramebuffer(GL_FRAMEBUFFER, t); }
+void gfx_TargetDelete(gfxTarget t) { GLuint f = t; if (f) glDeleteFramebuffers(1, &f); }
+void gfx_TargetAttachColor(int index, gfxTex t) { glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + index, GL_TEXTURE_2D, t, 0); }
+void gfx_TargetAttachDepth(gfxDepthBuf d) { glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_RENDERBUFFER, d); }
+int gfx_TargetComplete(void) { return glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE; }
+void gfx_TargetDrawCount(int n)
+{
+    static const GLenum bufs[8] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1, GL_COLOR_ATTACHMENT2, GL_COLOR_ATTACHMENT3,
+                                   GL_COLOR_ATTACHMENT4, GL_COLOR_ATTACHMENT5, GL_COLOR_ATTACHMENT6, GL_COLOR_ATTACHMENT7};
+    glDrawBuffers(n, bufs);
+}
+gfxDepthBuf gfx_DepthBufCreate(int w, int h)
+{
+    GLuint r = 0;
+    glGenRenderbuffers(1, &r);
+    glBindRenderbuffer(GL_RENDERBUFFER, r);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH24_STENCIL8, w, h);
+    glBindRenderbuffer(GL_RENDERBUFFER, 0);
+    return r;
+}
+void gfx_DepthBufDelete(gfxDepthBuf d) { GLuint r = d; if (r) glDeleteRenderbuffers(1, &r); }
+gfxTarget gfx_TargetCurrent(void) { GLint f = 0; glGetIntegerv(GL_FRAMEBUFFER_BINDING, &f); return (gfxTarget)f; }
+void gfx_Viewport(int x, int y, int w, int h) { glViewport(x, y, w, h); }
+void gfx_ReadWindowBack(void) { glReadBuffer(GL_BACK); }
+void gfx_ReadPixelsRGBAf(int x, int y, int w, int h, float* out) { glReadPixels(x, y, w, h, GL_RGBA, GL_FLOAT, out); }
+void gfx_ReadPixelsRGB8(int x, int y, int w, int h, void* out)
+{
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels(x, y, w, h, GL_RGB, GL_UNSIGNED_BYTE, out);
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+}
+void gfx_TexGenMipsActive(void) { glGenerateMipmap(GL_TEXTURE_2D); }
+float gfx_MaxAnisotropy(void)
+{
+    GLfloat v = 1.0f;
+    while (glGetError() != GL_NO_ERROR) {}
+    glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &v);
+    return (glGetError() == GL_NO_ERROR && v > 1.0f) ? v : 1.0f;
+}

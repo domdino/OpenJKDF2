@@ -131,6 +131,27 @@ void gfx_Scissor(int x, int y, int w, int h);
 void gfx_ClearColor(float r, float g, float b, float a);
 void gfx_Clear(int color, int depth);   // the bound target's colour and/or depth
 
+// Slice 5: render targets. A target is a set of colour textures plus an optional depth
+// buffer; 0 is the window. OpenGL-style: bind a target, then attach to it / draw into it.
+typedef uint32_t gfxTarget;
+typedef uint32_t gfxDepthBuf;
+gfxTarget gfx_TargetCreate(void);                    // creates and binds it
+void gfx_TargetBind(gfxTarget t);
+void gfx_TargetDelete(gfxTarget t);
+void gfx_TargetAttachColor(int index, gfxTex t);     // on the bound target
+void gfx_TargetAttachDepth(gfxDepthBuf d);           // on the bound target
+int gfx_TargetComplete(void);                        // 1 if the bound target can be drawn into
+void gfx_TargetDrawCount(int n);                     // the bound target's first n colour outputs
+gfxDepthBuf gfx_DepthBufCreate(int w, int h);        // depth + stencil
+void gfx_DepthBufDelete(gfxDepthBuf d);
+gfxTarget gfx_TargetCurrent(void);                   // the bound target (at startup: the window's)
+void gfx_Viewport(int x, int y, int w, int h);
+void gfx_ReadWindowBack(void);                       // read from the window's back buffer
+void gfx_ReadPixelsRGBAf(int x, int y, int w, int h, float* out);   // bound target
+void gfx_ReadPixelsRGB8(int x, int y, int w, int h, void* out);     // rows tight
+void gfx_TexGenMipsActive(void);                     // the 2D texture on the selected unit
+float gfx_MaxAnisotropy(void);                       // device maximum; 1 if none
+
 #ifdef __cplusplus
 }
 #endif

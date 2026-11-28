@@ -85,6 +85,8 @@ That breaks down into concrete engine work:
 - [x] Texture God on every level, including per-level palette variants (507 textures in game)
 - [ ] Roughness and normal maps for the wet, grimy look (loader support plus generation)
 - [ ] Upscale and hand-finish key textures (hangar, Nar Shaddaa, Kyle)
+- [x] Procedural water: 3D swell on a fine mesh, ripples, sky and scene reflections, open vs covered (every level with water)
+- [ ] Procedural grass blades, computer screens, rain ([plan](../docs/stage3-grass-plan.md))
 
 ### Stage 4 checklist
 
@@ -121,6 +123,10 @@ That breaks down into concrete engine work:
 ## Latest
 
 Every comparison below is the real 1997 game (original models, textures and lighting) on the left and the remaster on the right. Work in progress lives on feature branches until it's been playtested; the newest items are on [`stage2-atmosphere`](https://github.com/domdino/OpenJKDF2/tree/stage2-atmosphere).
+
+**Procedural water.** The 1997 water was a flat, printed texture. Now every water surface is a fine mesh that a slow swell lifts and drops in 3D, with real ripples on top, mirroring the sky clouds where it's open and the room's own light where it's covered; walls, people and lights reflect in it too. Only the old texture's colour survives. ([clip](../docs/screenshots/stage3-water-barons.mp4))
+
+![Barons Hed canals: 1997 vs procedural water](../docs/screenshots/stage3-water-barons.jpg)
 
 **Baked lighting, light probes and volumetric fog.** Every level's lighting has been re-baked in Blender's Cycles path tracer: the level designers' lights (recovered from the 1997 lighting), every glowing strip and lamp as a real light, and sky light through openings, with shadows and bounce light. Levels use the result as light maps; characters and props take their light from baked light probes (colour, direction, a rim from the light behind them and the glow of the floor under their feet); and the air is filled with volumetric fog lit by the same bake, so it glows red over the hangar strips and stays dark between lights. All 25 levels are baked.
 

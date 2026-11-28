@@ -20,6 +20,12 @@ void sithMaterial_FreeWorldMaterials(SithWorld *pWorld);
 MATH_FUNC int sithMaterial_ReadMaterialsListText(SithWorld *pWorld, int bSkip);
 rdMaterial* sithMaterial_Load(const char *pName, int create_ddraw_surface, int gpu_mem);
 rdMaterial* sithMaterial_GetMaterialByIndex(int index);
+
+// Added (remaster): saves name every material slot (sithGamesave.c), so a save made with
+// different content installed (which shifts slot numbers) restores the right materials.
+void sithMaterial_RemapBegin(void);
+void sithMaterial_RemapAdd(int savedId, const char* pName);
+void sithMaterial_RemapEnd(void);
 int sithMaterial_GetMemorySize(rdMaterial *mat);
 rdVector2* sithMaterial_AllocWorldMaterials(SithWorld *pWorld, int numMaterials);
 void sithMaterial_UnloadAll();

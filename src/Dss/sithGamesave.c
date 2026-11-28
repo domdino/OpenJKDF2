@@ -30,6 +30,13 @@
 #include "Dss/sithDSSCog.h"
 #include "Devices/sithComm.h"
 #include "Dss/sithMulti.h"
+#include "World/sithMaterial.h" // Added (remaster): material-name table
+
+// Added (remaster): see sithGamesave_WriteMaterialNames.
+#define SITHGAMESAVE_MSG_MATNAMES 0x4D41
+#define SITHGAMESAVE_MATNAMES_PER_MSG 48
+static void sithGamesave_WriteMaterialNames(int mpFlags);
+static void sithGamesave_ReadMaterialNames(SithMessage* pMsg);
 #include "Gui/jkGUIDialog.h"
 #include "Main/jkStrings.h"
 #include "Main/jkMain.h"
@@ -292,6 +299,7 @@ LABEL_11:
     sithThing_RemoveWorldThings(sithWorld_g_pCurrentWorld);
 
 skip_free_things:
+    sithMaterial_RemapBegin(); // Added (remaster): filled by the save's material-name table, if any
     // Apparently this works by interpreting a bunch of netMsg packets from the
     // savefile? Funky.
 //#ifndef LINUX_TMP
@@ -333,6 +341,12 @@ skip_free_things:
             goto load_fail;
         }
 
+        // Added (remaster): the material-name table (sithGamesave_WriteMaterialNames)
+        if (sithComm_netMsgTmp.netMsg.cogMsgId == SITHGAMESAVE_MSG_MATNAMES) {
+            sithGamesave_ReadMaterialNames(&sithComm_netMsgTmp);
+            continue;
+        }
+
         // If the save is outdated, only try to load inventory data
         if (bIsOutdatedSave && sithComm_netMsgTmp.netMsg.cogMsgId != DSS_INVENTORY) {
             continue;
@@ -348,6 +362,8 @@ skip_free_things:
         }
     }
 //#endif
+
+    sithMaterial_RemapEnd(); // Added (remaster)
 
     if (bIsOutdatedSave)
     {
@@ -392,6 +408,7 @@ skip_dss:
     return 1;
 
 load_fail:
+    sithMaterial_RemapEnd(); // Added (remaster)
     stdConffile_Close();
     sithThing_LoadPostProcess();
     sithClose();
@@ -414,6 +431,50 @@ int sithGamesave_SerializeInventoryOnly(int mpFlags)
     return 1;
 }
 
+// Added (remaster): the names behind every material slot, written at the start of a save.
+// Saves store materials by slot number, and slots shift when installed content changes (the
+// level's list skips materials the static world already loaded), so a restore maps each saved
+// slot back by name (sithMaterial_RemapAdd). Older saves have no table and load as before.
+// Message: s32 count, then count x (s32 id, char[32] name). Only written to save files.
+
+static void sithGamesave_WriteMaterialNames(int mpFlags)
+{
+    if (!(sithMessage_g_outputstream & mpFlags & 4)) return; // save files only, never the network
+    SithWorld* aWorlds[2] = {sithWorld_g_pCurrentWorld, sithWorld_g_pStaticWorld};
+    for (int w = 0; w < 2; w++)
+    {
+        SithWorld* pWorld = aWorlds[w];
+        if (!pWorld || !pWorld->aMaterials) continue;
+        for (int start = 0; start < (int)pWorld->numMaterials; start += SITHGAMESAVE_MATNAMES_PER_MSG)
+        {
+            int n = (int)pWorld->numMaterials - start;
+            if (n > SITHGAMESAVE_MATNAMES_PER_MSG) n = SITHGAMESAVE_MATNAMES_PER_MSG;
+            NETMSG_START;
+            NETMSG_PUSHS32(n);
+            for (int i = start; i < start + n; i++)
+            {
+                NETMSG_PUSHS32(pWorld->aMaterials[i].id);
+                NETMSG_PUSHSTR(pWorld->aMaterials[i].mat_fpath, 32);
+            }
+            NETMSG_END(SITHGAMESAVE_MSG_MATNAMES);
+            sithMessage_FileWrite(&sithComm_netMsgTmp);
+        }
+    }
+}
+
+static void sithGamesave_ReadMaterialNames(SithMessage* pMsg)
+{
+    NETMSG_IN_START(pMsg);
+    int n = NETMSG_POPS32();
+    for (int i = 0; i < n && i < SITHGAMESAVE_MATNAMES_PER_MSG; i++)
+    {
+        int id = NETMSG_POPS32();
+        char aName[32];
+        NETMSG_POPSTR(aName, 32);
+        sithMaterial_RemapAdd(id, aName);
+    }
+}
+
 int sithGamesave_SaveCurrentWorld(int mpFlags)
 {
     uint32_t v15; // ebx
@@ -425,6 +486,7 @@ int sithGamesave_SaveCurrentWorld(int mpFlags)
 
     if ( (sithMessage_g_outputstream & mpFlags) == 0 )
         return 0;
+    sithGamesave_WriteMaterialNames(mpFlags); // Added (remaster): first, so the restore can remap
     for (uint32_t i = 0; i < sithWorld_g_pCurrentWorld->numThingsLoaded; i++)
     {
         SithThing* v4 = &sithWorld_g_pCurrentWorld->aThings[i];

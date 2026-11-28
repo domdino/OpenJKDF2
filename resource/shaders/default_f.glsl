@@ -681,6 +681,9 @@ void main(void)
     // Added (remaster): water. Its own rippling normal (on near-level faces), smooth and
     // non-metal, so per-pixel highlights and screen-space reflections both pick it up.
     bool isWater = u_surfFx == 1 && u_ppl != 0 && INVZ > 0.0;
+    // How much open sky this water sees: measured per face for water meshes (v), else all or
+    // nothing by whether the level has a sky.
+    float waterOpen = (u_skyOn == 0) ? 0.0 : ((u_worldSpace == 1) ? clamp(f_uv.y, 0.0, 1.0) : 1.0);
     if (isWater)
     {
         float upness = dot(ppl_N, u_pplUpCam);
@@ -689,7 +692,9 @@ void main(void)
             vec2 sw;
             waterSwell(wpos.xy, u_time, sw);
             if (u_worldSpace == 1) sw *= f_uv.x;   // the mesh's calm-near-the-bank weight
-            vec2 g = (waterSlope(wpos.xy, u_time, wpix) + sw) * smoothstep(0.6, 0.9, upness);
+            // Covered water ripples a little harder (no sky to read it by, so the sparkle carries it).
+            vec2 g = (waterSlope(wpos.xy, u_time, wpix) * mix(1.7, 1.0, smoothstep(0.0, 0.5, waterOpen)) + sw)
+                     * smoothstep(0.6, 0.9, upness);
             vec3 nw = normalize(vec3(-g, 1.0));
             ppl_N = normalize(nw.x * u_skyWX + nw.y * u_skyWY + nw.z * u_skyWZ);
         }
@@ -831,13 +836,17 @@ void main(void)
         vec3 V = normalize(-ppl_P);
         float F = 0.02 + 0.98 * pow(1.0 - clamp(dot(ppl_N, V), 0.0, 1.0), 5.0);
         main_color.rgb *= mix(0.6, 0.25, F);
-        // How much open sky this water sees: measured per face for water meshes (v), else
-        // all or nothing by whether the level has a sky.
-        float open = (u_skyOn == 0) ? 0.0 : ((u_worldSpace == 1) ? clamp(f_uv.y, 0.0, 1.0) : 1.0);
+        float open = waterOpen;
         // Under a roof: a darker, less saturated body, and a sheen of the room's own (baked)
         // light, strongest at grazing angles. The reflection pass adds walls and lights.
         float l = dot(main_color.rgb, vec3(0.2126, 0.7152, 0.0722));
         vec3 indoor = mix(vec3(l), main_color.rgb, 0.6) * 0.6 + vertex_color.rgb * (0.05 + 0.5 * F);
+        // Sparkle: the room's light (the bake here) caught by the ripples as glints, as if from
+        // the lights overhead: a broad sheen and sharp points that dance with the surface.
+        vec3 Rup = reflect(-V, ppl_N);
+        float ru = max(dot(Rup, u_pplUpCam), 0.0);
+        float glint = pow(ru, 24.0) * 0.35 + pow(ru, 220.0) * 3.0;
+        indoor += vertex_color.rgb * glint;
         // In the open: the body plus the volumetric sky, mirrored.
         vec3 outdoor = main_color.rgb;
         if (open > 0.0)

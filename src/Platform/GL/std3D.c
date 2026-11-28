@@ -844,7 +844,6 @@ int init_resources()
 
     // Tiled random
     // FLEXTODO
-    glGenTextures(1, &tiledrand_texture);
     if (tiledrand_data) {
         free(tiledrand_data);
     }
@@ -859,16 +858,7 @@ int init_resources()
         rdVector_Normalize3Acc(&tiledrand_data[i]);
     }
 
-    glBindTexture(GL_TEXTURE_2D, tiledrand_texture);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
-    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-    
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB32F, 4, 4, 0, GL_RGB, GL_FLOAT, tiledrand_data);
+    { gfxTexDesc td = {GFX_NEAREST, GFX_NEAREST, 1, -1, 0}; tiledrand_texture = gfx_TexCreate2D(4, 4, GFX_RGB32F, &td, tiledrand_data); } // Added (remaster): graphics layer
 
     unsigned int vao;
     glGenVertexArrays( 1, &vao );
@@ -1206,21 +1196,10 @@ static void std3D_LightmapLoad(SithWorld* w)
         return;
     }
 
-    glGenTextures(1, &std3D_lmData);
-    glBindTexture(GL_TEXTURE_2D, std3D_lmData);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, STD3D_LM_PER_ROW * 3, rows, 0, GL_RGBA, GL_FLOAT, rec);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-
-    glGenTextures(1, &std3D_lmAtlas);
-    glBindTexture(GL_TEXTURE_2D, std3D_lmAtlas);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB16F, W, H, 0, GL_RGB, GL_HALF_FLOAT, px);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    { gfxTexDesc td = {GFX_NEAREST, GFX_NEAREST, 1, 0, 0}; // wrap was never set: OpenGL's default, repeat
+      std3D_lmData = gfx_TexCreate2D(STD3D_LM_PER_ROW * 3, rows, GFX_RGBA32F, &td, rec); }
+    { gfxTexDesc td = {GFX_LINEAR, GFX_LINEAR, 0, 0, 0, 0.0f, 1}; // half floats
+      std3D_lmAtlas = gfx_TexCreate2D(W, H, GFX_RGB16F, &td, px); }
     glBindTexture(GL_TEXTURE_2D, 0);
     free(rec);
     free(px);
@@ -3383,16 +3362,9 @@ static void std3D_GradeUpdateLut(void)
         return;
     }
 
-    if (!std3D_gradeLutTex) glGenTextures(1, &std3D_gradeLutTex);
+    { gfxTex t = std3D_gradeLutTex; gfx_TexFree(&t); } // Added (remaster): graphics layer
     glActiveTexture(GL_TEXTURE0 + 3);
-    glBindTexture(GL_TEXTURE_3D, std3D_gradeLutTex);
-    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-    glTexImage3D(GL_TEXTURE_3D, 0, GL_RGB16F, size, size, size, 0, GL_RGB, GL_FLOAT, data);
+    { gfxTexDesc td = {GFX_LINEAR, GFX_LINEAR, 0, 0, 0}; std3D_gradeLutTex = gfx_TexCreate3D(size, size, size, GFX_RGB16F, &td, data); }
     glBindTexture(GL_TEXTURE_3D, 0);
     glActiveTexture(GL_TEXTURE0);
     free(data);

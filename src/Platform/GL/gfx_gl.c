@@ -64,8 +64,10 @@ gfxTex gfx_TexCreate2D(int w, int h, gfxFormat fmt, const gfxTexDesc* d, const v
     GLuint t = 0;
     glGenTextures(1, &t);
     glBindTexture(GL_TEXTURE_2D, t);
-    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);   // rows packed tightly
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);   // rows packed tightly, no padding
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glTexImage2D(GL_TEXTURE_2D, 0, internal, w, h, 0, format, type, data);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);    // back to OpenGL's default for raw GL callers
     gfx_GlSampling(GL_TEXTURE_2D, d);
     if (d->genMips) glGenerateMipmap(GL_TEXTURE_2D);
     return t;
@@ -81,7 +83,9 @@ gfxTex gfx_TexCreate3D(int w, int h, int depth, gfxFormat fmt, const gfxTexDesc*
     glGenTextures(1, &t);
     glBindTexture(GL_TEXTURE_3D, t);
     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glTexImage3D(GL_TEXTURE_3D, 0, internal, w, h, depth, 0, format, type, data);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
     gfx_GlSampling(GL_TEXTURE_3D, d);
     return t;
 }
@@ -98,7 +102,9 @@ void gfx_TexUpdate2D(gfxTex t, int x, int y, int w, int h, gfxFormat fmt, const 
     gfx_GlFormat(fmt, 0, &internal, &format, &type);
     glBindTexture(GL_TEXTURE_2D, t);
     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, w, h, format, type, data);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
 }
 
 void gfx_TexGenMips(gfxTex t)

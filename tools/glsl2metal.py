@@ -25,7 +25,10 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GM_ATTRIBS = ["coord3d", "v_color", "v_uv", "v_light", "v_normal", "v_invz", "v_glow", "v_lmSurf"]
 DEFINES = ("#define CAN_BILINEAR_FILTER\n#define HAS_MIPS\n#define HAS_TEXTUREGATHER\n"
-           "#define radians(x) ((x) * 0.017453292519943295)\n")
+           "#define radians(x) ((x) * 0.017453292519943295)\n"
+           "#define greaterThan(a, b) ((a) > (b))\n#define lessThan(a, b) ((a) < (b))\n"
+           "#define greaterThanEqual(a, b) ((a) >= (b))\n#define lessThanEqual(a, b) ((a) <= (b))\n"
+           "#define equal(a, b) ((a) == (b))\n#define notEqual(a, b) ((a) != (b))\n")
 
 TYPES = [(r"\bvec([234])\b", r"float\1"), (r"\bivec([234])\b", r"int\1"), (r"\buvec([234])\b", r"uint\1"),
          (r"\bbvec([234])\b", r"bool\1"), (r"\bmat([234])\b", r"float\1x\1")]
@@ -170,10 +173,13 @@ def sampler_functions(body):
 
 
 def hoist_consts(body):
-    """Top-level `const T NAME[...] = ...;` -> program scope (constant address space)."""
+    """Top-level `const T NAME[...] = ...;` -> program scope (constant address space).
+    Top-level function prototypes are dropped (inside the context struct they'd be redeclarations)."""
     out, consts, depth = [], [], 0
     for line in body.split("\n"):
         t = line.strip()
+        if depth == 0 and re.match(r"^\w+\s+\w+\s*\([^;{}]*\)\s*;$", t) and not t.startswith("return"):
+            continue
         if depth == 0 and t.startswith("const ") and t.endswith(";"):
             consts.append("constant " + t[len("const "):])
         else:

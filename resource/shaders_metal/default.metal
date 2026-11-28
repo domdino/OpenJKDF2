@@ -7,6 +7,12 @@ using namespace metal;
 #define HAS_MIPS
 #define HAS_TEXTUREGATHER
 #define radians(x) ((x) * 0.017453292519943295)
+#define greaterThan(a, b) ((a) > (b))
+#define lessThan(a, b) ((a) < (b))
+#define greaterThanEqual(a, b) ((a) >= (b))
+#define lessThanEqual(a, b) ((a) <= (b))
+#define equal(a, b) ((a) == (b))
+#define notEqual(a, b) ((a) != (b))
 
 constant float3 SWELL[3] = {float3(30.0, 0.6, 0.006), float3(-50.0, 0.38, 0.004), float3(110.0, 0.23, 0.0025)};
 struct U {

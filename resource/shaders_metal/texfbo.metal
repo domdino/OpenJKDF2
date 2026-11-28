@@ -7,6 +7,12 @@ using namespace metal;
 #define HAS_MIPS
 #define HAS_TEXTUREGATHER
 #define radians(x) ((x) * 0.017453292519943295)
+#define greaterThan(a, b) ((a) > (b))
+#define lessThan(a, b) ((a) < (b))
+#define greaterThanEqual(a, b) ((a) >= (b))
+#define lessThanEqual(a, b) ((a) <= (b))
+#define equal(a, b) ((a) == (b))
+#define notEqual(a, b) ((a) != (b))
 
 struct U {
     float4x4 mvp;

@@ -202,6 +202,7 @@ extern flex_t jkPlayer_skyCoverage;
 extern flex_t jkPlayer_skySunAzimuth;
 extern flex_t jkPlayer_skySunElevation;
 extern int jkPlayer_bAutoRenderScale;
+extern int jkPlayer_upscaler;
 
 // Added (remaster): one switch for the whole remastered look. 1 = tuned defaults for every
 // remaster feature (per-pixel light, reflections, haze, shafts, grade, bloom, SSAO);

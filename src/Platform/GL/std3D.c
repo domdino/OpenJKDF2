@@ -1594,6 +1594,18 @@ static int std3D_LightmapUpdate(void)
     return std3D_lmReady;
 }
 
+#ifdef MACOS
+// Added (remaster): MetalFX upscaling (src/Platform/macOS/std3D_metalfx.m, docs/metal-plan.md).
+int std3D_MfxAvailable(void);
+unsigned int std3D_MfxPrepare(int inW, int inH, int outW, int outH);
+int std3D_MfxUpscaleTo(unsigned int dstFbo);
+static int std3D_UpscalerWanted(void)
+{
+    // Needs the grade pass (the upscaler sits between it and the window).
+    return jkPlayer_upscaler == 1 && jkPlayer_enableGrade && !jkGuiBuildMulti_bRendering && std3D_MfxAvailable();
+}
+#endif
+
 int std3D_StartScene()
 {
     if (Main_bHeadless) return 1;
@@ -1624,6 +1636,16 @@ int std3D_StartScene()
         const double budget = 10.0e6; // was 14: 10 looks the same at 7680x3240 and runs ~40% faster
         if (px > budget) supersample_level *= sqrt(budget / px);
     }
+#ifdef MACOS
+    // Added (remaster): with MetalFX upscaling, render at most two-thirds of the window's width
+    // and height and at most 6.25 megapixels, never below half (MetalFX restores the rest).
+    if (std3D_UpscalerWanted() && Window_xSize > 0 && Window_ySize > 0) {
+        double px = (double)Window_xSize * Window_ySize;
+        double s = fmin(0.67, sqrt(6.25e6 / px));
+        if (s < 0.5) s = 0.5;
+        if (supersample_level > s) supersample_level = s;
+    }
+#endif
     int32_t tex_w = (int32_t)((double)Window_xSize * supersample_level);
     int32_t tex_h = (int32_t)((double)Window_ySize * supersample_level);
 
@@ -3880,9 +3902,30 @@ void std3D_DrawSceneFbo()
         glUniform3fv(std3D_gradeUniformDomainMax, 1, std3D_gradeLutDomainMax);
 
         glDisable(GL_BLEND);
-        std3D_DrawSimpleTex(&std3D_gradeStage, &std3D_pFb->window, std3D_pFb->grade.tex, 0, 0,
+        std3DIntermediateFbo* pGradeOut = &std3D_pFb->window;
+#ifdef MACOS
+        // Added (remaster): MetalFX. Grade at the render size into the shared image, upscale it
+        // onto the window (the HUD follows at full resolution).
+        std3DIntermediateFbo mfxIn;
+        int bMfx = 0;
+        if (std3D_UpscalerWanted() && std3D_pFb->grade.w < Window_xSize) {
+            unsigned int fbo = std3D_MfxPrepare(std3D_pFb->grade.w, std3D_pFb->grade.h, Window_xSize, Window_ySize);
+            if (fbo) {
+                memset(&mfxIn, 0, sizeof(mfxIn));
+                mfxIn.fbo = fbo;
+                mfxIn.w = mfxIn.iw = std3D_pFb->grade.w;
+                mfxIn.h = mfxIn.ih = std3D_pFb->grade.h;
+                pGradeOut = &mfxIn;
+                bMfx = 1;
+            }
+        }
+#endif
+        std3D_DrawSimpleTex(&std3D_gradeStage, pGradeOut, std3D_pFb->grade.tex, 0, 0,
                             jkPlayer_gradeExposure, jkPlayer_gradeToneCurve ? 1.0 : 0.0,
                             std3D_gradeLutSize ? jkPlayer_gradeStrength : 0.0, 0);
+#ifdef MACOS
+        if (bMfx) std3D_MfxUpscaleTo(std3D_pFb->window.fbo);
+#endif
         glEnable(GL_BLEND);
 
         glActiveTexture(GL_TEXTURE0 + 3);

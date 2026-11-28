@@ -1,0 +1,147 @@
+// Added (remaster): MetalFX upscaling for the OpenGL renderer (docs/metal-plan.md, stage 2).
+//
+// The finished frame (after grading, before the HUD) is drawn by OpenGL at the render size into
+// an IOSurface, a GPU image macOS lets OpenGL and Metal share without copying. Metal runs
+// Apple's MetalFX spatial upscaler from it into a second, window-sized IOSurface, which OpenGL
+// then copies onto the window; the HUD is drawn on top at full resolution as before.
+//
+// OpenGL sees IOSurfaces only as rectangle textures (GL_TEXTURE_RECTANGLE), which is fine for
+// render targets and framebuffer blits, all this needs.
+
+#import <Foundation/Foundation.h>
+#import <Metal/Metal.h>
+#import <MetalFX/MetalFX.h>
+#import <IOSurface/IOSurface.h>
+#define GL_SILENCE_DEPRECATION
+#import <OpenGL/OpenGL.h>
+#import <OpenGL/gl3.h>
+#import <OpenGL/CGLIOSurface.h>
+
+typedef struct {
+    IOSurfaceRef surf;
+    id<MTLTexture> mtl;
+    GLuint glTex;
+    GLuint fbo;
+    int w, h;
+} MfxImage;
+
+static id<MTLDevice> mfx_dev = nil;
+static id<MTLCommandQueue> mfx_queue = nil;
+static id<MTLFXSpatialScaler> mfx_scaler = nil;
+static MfxImage mfx_in, mfx_out;
+static int mfx_state = 0;   // 0 = not tried, 1 = ready, -1 = unavailable
+
+static void mfx_FreeImage(MfxImage* im)
+{
+    if (im->fbo) glDeleteFramebuffers(1, &im->fbo);
+    if (im->glTex) glDeleteTextures(1, &im->glTex);
+    im->mtl = nil;
+    if (im->surf) CFRelease(im->surf);
+    memset(im, 0, sizeof(*im));
+}
+
+static int mfx_MakeImage(MfxImage* im, int w, int h, MTLTextureUsage usage)
+{
+    mfx_FreeImage(im);
+    NSDictionary* props = @{
+        (id)kIOSurfaceWidth: @(w), (id)kIOSurfaceHeight: @(h),
+        (id)kIOSurfaceBytesPerElement: @4, (id)kIOSurfacePixelFormat: @((uint32_t)'BGRA'),
+    };
+    im->surf = IOSurfaceCreate((__bridge CFDictionaryRef)props);
+    if (!im->surf) return 0;
+    MTLTextureDescriptor* td = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
+                                                                                  width:w height:h mipmapped:NO];
+    td.usage = usage | MTLTextureUsageShaderRead;
+    td.storageMode = MTLStorageModeShared;
+    im->mtl = [mfx_dev newTextureWithDescriptor:td iosurface:im->surf plane:0];
+    if (!im->mtl) return 0;
+
+    GLint prevTex = 0, prevFbo = 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_RECTANGLE, &prevTex);
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFbo);
+    glGenTextures(1, &im->glTex);
+    glBindTexture(GL_TEXTURE_RECTANGLE, im->glTex);
+    CGLError err = CGLTexImageIOSurface2D(CGLGetCurrentContext(), GL_TEXTURE_RECTANGLE, GL_RGBA, w, h,
+                                          GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, im->surf, 0);
+    glTexParameteri(GL_TEXTURE_RECTANGLE, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_RECTANGLE, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glGenFramebuffers(1, &im->fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, im->fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_RECTANGLE, im->glTex, 0);
+    GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    glBindFramebuffer(GL_FRAMEBUFFER, prevFbo);
+    glBindTexture(GL_TEXTURE_RECTANGLE, prevTex);
+    im->w = w;
+    im->h = h;
+    return err == kCGLNoError && status == GL_FRAMEBUFFER_COMPLETE;
+}
+
+// 1 if MetalFX can run here (macOS 13+, a supported GPU).
+int std3D_MfxAvailable(void)
+{
+    if (mfx_state) return mfx_state > 0;
+    mfx_state = -1;
+    if (@available(macOS 13.0, *)) {
+        mfx_dev = MTLCreateSystemDefaultDevice();
+        if (mfx_dev && [MTLFXSpatialScalerDescriptor supportsDevice:mfx_dev]) {
+            mfx_queue = [mfx_dev newCommandQueue];
+            if (mfx_queue) mfx_state = 1;
+        }
+    }
+    printf("metalfx: %s\n", mfx_state > 0 ? "available" : "not available");
+    return mfx_state > 0;
+}
+
+// Make (or keep) the shared images and the scaler for this render size and window size.
+// Returns the OpenGL framebuffer to draw the finished frame into, or 0 on failure.
+unsigned int std3D_MfxPrepare(int inW, int inH, int outW, int outH)
+{
+    if (!std3D_MfxAvailable() || inW <= 0 || inH <= 0 || outW <= 0 || outH <= 0) return 0;
+    if (mfx_scaler && mfx_in.w == inW && mfx_in.h == inH && mfx_out.w == outW && mfx_out.h == outH)
+        return mfx_in.fbo;
+    mfx_scaler = nil;
+    MTLFXSpatialScalerDescriptor* sd = [MTLFXSpatialScalerDescriptor new];
+    sd.inputWidth = inW;
+    sd.inputHeight = inH;
+    sd.outputWidth = outW;
+    sd.outputHeight = outH;
+    sd.colorTextureFormat = MTLPixelFormatBGRA8Unorm;
+    sd.outputTextureFormat = MTLPixelFormatBGRA8Unorm;
+    sd.colorProcessingMode = MTLFXSpatialScalerColorProcessingModePerceptual;   // graded, display-ready
+    id<MTLFXSpatialScaler> sc = [sd newSpatialScalerWithDevice:mfx_dev];
+    if (!sc || !mfx_MakeImage(&mfx_in, inW, inH, sc.colorTextureUsage)
+        || !mfx_MakeImage(&mfx_out, outW, outH, sc.outputTextureUsage)) {
+        printf("metalfx: setup failed for %dx%d -> %dx%d\n", inW, inH, outW, outH);
+        mfx_FreeImage(&mfx_in);
+        mfx_FreeImage(&mfx_out);
+        return 0;
+    }
+    mfx_scaler = sc;
+    printf("metalfx: spatial upscaler %dx%d -> %dx%d\n", inW, inH, outW, outH);
+    return mfx_in.fbo;
+}
+
+// Upscale what OpenGL drew into the input image, then copy the result onto dstFbo (the window).
+int std3D_MfxUpscaleTo(unsigned int dstFbo)
+{
+    if (!mfx_scaler) return 0;
+    glFlush();   // OpenGL's writes to the shared input must reach the GPU before Metal reads them
+    id<MTLCommandBuffer> cb = [mfx_queue commandBuffer];
+    mfx_scaler.colorTexture = mfx_in.mtl;
+    mfx_scaler.outputTexture = mfx_out.mtl;
+    mfx_scaler.inputContentWidth = mfx_in.w;
+    mfx_scaler.inputContentHeight = mfx_in.h;
+    [mfx_scaler encodeToCommandBuffer:cb];
+    [cb commit];
+    [cb waitUntilScheduled];
+    [cb waitUntilCompleted];
+    GLint prevRead = 0, prevDraw = 0;
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &prevRead);
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &prevDraw);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, mfx_out.fbo);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, dstFbo);
+    glBlitFramebuffer(0, 0, mfx_out.w, mfx_out.h, 0, 0, mfx_out.w, mfx_out.h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, prevRead);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, prevDraw);
+    return 1;
+}

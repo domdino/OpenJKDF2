@@ -21,6 +21,7 @@
 #      CAPTURE_HDVIDEO (folder of HD cutscene replacements, default hd/video),
 #      CAPTURE_CAMERA (1 = third-person camera, to see Kyle),
 #      CAPTURE_BIN=metal (run the Metal renderer build, OpenJKDF2-Metal.app),
+#      CAPTURE_MENU=1 (no level: shoot the main menu CAPTURE_DELAY s after launch; try 25),
 #      CAPTURE_CAMOFF ("x y z", with CAPTURE_CAMERA=1: camera there in Kyle's frame looking at him,
 #      x right, y forward, z up, e.g. "0.25 0.3 0.05" to see the gun in his hand),
 #      CAPTURE_KEY (e.g. kyrun0.key: play that animation on the player as timing starts),
@@ -83,6 +84,9 @@ if [ -z "$WARP" ] && [ "${CAPTURE_MAP:-01narshadda.jkl}" = "01narshadda.jkl" ]; 
     WARP="-10.4434 -5.4551 -1.1299 0 -59.98 0"
 fi
 
+# CAPTURE_MENU=1 launches to the menus instead of straight into a level.
+LAUNCH_ARGS="-autostart -sp -episode JK1 -map ${CAPTURE_MAP:-01narshadda.jkl}"
+[ "${CAPTURE_MENU:-}" = "1" ] && LAUNCH_ARGS=""
 BASELINE="hidpi=1 fullscreen=0 r_enableVsync=0 r_fpslimit=0 r_enableBloom=0 r_enableSSAO=0 r_ssaaMultiple=1 r_enableTextureFilter=0 r_enableGrade=0 r_perPixelLighting=0 r_glowLights=0 r_reflections=0 r_wetness=0.6 r_specular=1 r_reflectionStrength=1 r_haze=0 r_hazeDensity=0.08 r_hazeStrength=1 r_lightShafts=0 r_shaftStrength=1 r_anisotropy=8 r_reflectionRoughness=0.5"
 
 # Muted: OpenAL Soft (sound effects) and SDL audio (music, cutscenes) both get
@@ -108,7 +112,8 @@ OPENJKDF2_CAPTURE_CMDS="${CAPTURE_CMDS:-}" \
 OPENJKDF2_CAPTURE_WEAPON="${CAPTURE_WEAPON:-}" \
 OPENJKDF2_CAPTURE_SEQ="${CAPTURE_SEQ:-}" \
 OPENJKDF2_CAPTURE_SIZE="${CAPTURE_SIZE:-}" \
-    script -q /dev/null "$BIN" -autostart -sp -episode JK1 -map "${CAPTURE_MAP:-01narshadda.jkl}" \
+OPENJKDF2_CAPTURE_MENU="${CAPTURE_MENU:-}" \
+    script -q /dev/null "$BIN" $LAUNCH_ARGS \
     < /dev/null > "$OUT_DIR/$NAME.log" 2>&1 || true
 
 if [ "${CAPTURE_SEQ:-}" = "1" ] && ls "$OUT_DIR/${NAME}_0000.png" >/dev/null 2>&1; then

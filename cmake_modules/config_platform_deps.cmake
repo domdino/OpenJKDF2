@@ -254,6 +254,10 @@ if(TARGET_MACOS)
     # Added (remaster): Metal code (MetalFX bridge, and the Metal graphics layer below) uses ARC,
     # so the Metal objects it keeps across frames are owned properly.
     set_source_files_properties(${PROJECT_SOURCE_DIR}/src/Platform/macOS/std3D_metalfx.m PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    if(OPENJKDF2_METAL)
+        # The Metal build does MetalFX natively (gfx_metal.m), without the OpenGL bridge.
+        list(REMOVE_ITEM TARGET_MACOS_M_SRCS ${PROJECT_SOURCE_DIR}/src/Platform/macOS/std3D_metalfx.m)
+    endif()
     list(APPEND ENGINE_SOURCE_FILES ${TARGET_MACOS_M_SRCS})
 
     add_definitions(-DMACOS)

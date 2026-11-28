@@ -24,6 +24,7 @@
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
+#import <MetalFX/MetalFX.h>
 #include <SDL.h>
 #include <SDL_metal.h>
 #include <string.h>
@@ -51,6 +52,7 @@ char* stdEmbeddedRes_Load(const char* filepath, size_t* pOutSz);
 @end
 
 @interface GMTarget : NSObject
+@property int noFlip;                          // stored top-down like the window (the MetalFX input)
 @property NSMutableArray<NSNumber*>* colors;   // texture handles per attachment (0 = none)
 @property gfxDepthBuf depth;
 @property int drawCount;
@@ -150,7 +152,7 @@ static void gm_EnsureWindowTex(void)
     gm_layer.drawableSize = CGSizeMake(w, h);
     MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm
                                                                                  width:w height:h mipmapped:NO];
-    d.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+    d.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;   // MetalFX writes it
     d.storageMode = MTLStorageModePrivate;
     gm_winTex = [gm_dev newTextureWithDescriptor:d];
     gm_winW = w;
@@ -395,8 +397,16 @@ static gfxTex gm_TexCreate(int w, int h, int dd, int is3D, gfxFormat fmt, const 
     return gm_NewHandle(t);
 }
 
-gfxTex gfx_TexCreate2D(int w, int h, gfxFormat fmt, const gfxTexDesc* d, const void* data) { return gm_TexCreate(w, h, 1, 0, fmt, d, data); }
-gfxTex gfx_TexCreate3D(int w, int h, int depth, gfxFormat fmt, const gfxTexDesc* d, const void* data) { return gm_TexCreate(w, h, depth, 1, fmt, d, data); }
+// Like OpenGL (gfx_gl.c), creating, uploading to, re-sampling or mipmapping a texture also binds it
+// to the active unit; std3D relies on that (the menu buffer is uploaded and drawn without a rebind).
+static void gm_BindSideEffect(gfxTex t)
+{
+    GMTex* o = gm_Obj(t);
+    if (![o isKindOfClass:[GMTex class]]) return;
+    if (o.is3D) gm_unit3D[gm_activeUnit] = t; else gm_unit2D[gm_activeUnit] = t;
+}
+gfxTex gfx_TexCreate2D(int w, int h, gfxFormat fmt, const gfxTexDesc* d, const void* data) { gfxTex t = gm_TexCreate(w, h, 1, 0, fmt, d, data); gm_BindSideEffect(t); return t; }
+gfxTex gfx_TexCreate3D(int w, int h, int depth, gfxFormat fmt, const gfxTexDesc* d, const void* data) { gfxTex t = gm_TexCreate(w, h, depth, 1, fmt, d, data); gm_BindSideEffect(t); return t; }
 
 void gfx_TexSetSampling(gfxTex t, const gfxTexDesc* d)
 {
@@ -407,19 +417,22 @@ void gfx_TexSetSampling(gfxTex t, const gfxTexDesc* d)
     if (nd.anisotropy == 0.0f) nd.anisotropy = o.desc.anisotropy;
     o.desc = nd;
     gm_MakeSampler(o);
+    gm_BindSideEffect(t);
 }
 
 void gfx_TexUpdate2D(gfxTex t, int x, int y, int w, int h, gfxFormat fmt, const void* data)
 {
     GMTex* o = gm_Obj(t);
     if ([o isKindOfClass:[GMTex class]]) gm_Upload(o, x, y, 0, w, h, 1, fmt, 0, 0, data);
+    gm_BindSideEffect(t);
 }
 void gfx_TexUpdate2DRows(gfxTex t, int x, int y, int w, int h, gfxFormat fmt, int rowPixels, const void* data)
 {
     GMTex* o = gm_Obj(t);
     if ([o isKindOfClass:[GMTex class]]) gm_Upload(o, x, y, 0, w, h, 1, fmt, 0, rowPixels, data);
+    gm_BindSideEffect(t);
 }
-void gfx_TexGenMips(gfxTex t) { GMTex* o = gm_Obj(t); if ([o isKindOfClass:[GMTex class]]) gm_GenMips(o); }
+void gfx_TexGenMips(gfxTex t) { GMTex* o = gm_Obj(t); if ([o isKindOfClass:[GMTex class]]) gm_GenMips(o); gm_BindSideEffect(t); }
 void gfx_TexGenMipsActive(void) { gfx_TexGenMips(gm_unit2D[gm_activeUnit]); }
 void gfx_TexBind(int unit, gfxTex t) { gm_activeUnit = unit & 15; gm_unit2D[gm_activeUnit] = t; }
 void gfx_TexBind3D(int unit, gfxTex t) { gm_activeUnit = unit & 15; gm_unit3D[gm_activeUnit] = t; }
@@ -877,7 +890,8 @@ static int gm_PrepareDraw(void)
     // they're stored bottom-up like OpenGL's: textures sampled from them read the OpenGL way.
     // The window isn't flipped (it's shown and read back top-down). Flipping mirrors the
     // winding, so OpenGL's counter-clockwise front face becomes clockwise there.
-    int flipped = gm_boundTarget != 0;
+    GMTarget* tgObj = gm_Obj(gm_boundTarget);
+    int flipped = gm_boundTarget != 0 && !([tgObj isKindOfClass:[GMTarget class]] && tgObj.noFlip);
     [gm_enc setCullMode:gm_cullOn ? (gm_cull == GFX_CULL_FRONT ? MTLCullModeFront : MTLCullModeBack) : MTLCullModeNone];
     [gm_enc setFrontFacingWinding:flipped ? MTLWindingClockwise : MTLWindingCounterClockwise];
 
@@ -980,3 +994,64 @@ void gfx_ReadPixelsRGB8(int x, int y, int w, int h, void* out)
 
 void gfx_ReadPixelsRGBAf(int x, int y, int w, int h, float* out) { (void)x; (void)y; memset(out, 0, (size_t)w * h * 4 * sizeof(float)); }
 float gfx_MaxAnisotropy(void) { return 16.0f; }
+
+// ---- MetalFX, natively (replaces the OpenGL bridge, src/Platform/macOS/std3D_metalfx.m) -------
+// Same three functions std3D.c calls. The grade pass draws the finished frame at the render
+// size into a target stored top-down like the window; MetalFX's spatial upscaler writes it
+// straight into the window target, and the HUD is drawn on top as before.
+
+static id<MTLFXSpatialScaler> gm_mfx = nil;
+static gfxTarget gm_mfxTarget = 0;
+static gfxTex gm_mfxIn = 0;
+static int gm_mfxInW = 0, gm_mfxInH = 0, gm_mfxOutW = 0, gm_mfxOutH = 0;
+
+int std3D_MfxAvailable(void)
+{
+    if (!gm_dev) return 0;
+    if (@available(macOS 13.0, *)) return [MTLFXSpatialScalerDescriptor supportsDevice:gm_dev] ? 1 : 0;
+    return 0;
+}
+
+unsigned int std3D_MfxPrepare(int inW, int inH, int outW, int outH)
+{
+    if (!std3D_MfxAvailable() || inW <= 0 || inH <= 0) return 0;
+    gm_EnsureWindowTex();
+    if (outW != gm_winW || outH != gm_winH) return 0;   // it writes the window target directly
+    if (gm_mfx && gm_mfxInW == inW && gm_mfxInH == inH && gm_mfxOutW == outW && gm_mfxOutH == outH) return gm_mfxTarget;
+    gfx_TargetDelete(gm_mfxTarget);
+    gfx_TexDelete(gm_mfxIn);
+    gm_mfx = nil;
+    MTLFXSpatialScalerDescriptor* sd = [MTLFXSpatialScalerDescriptor new];
+    sd.inputWidth = inW;
+    sd.inputHeight = inH;
+    sd.outputWidth = outW;
+    sd.outputHeight = outH;
+    sd.colorTextureFormat = MTLPixelFormatBGRA8Unorm;
+    sd.outputTextureFormat = MTLPixelFormatBGRA8Unorm;
+    sd.colorProcessingMode = MTLFXSpatialScalerColorProcessingModePerceptual;   // graded, display-ready
+    gm_mfx = [sd newSpatialScalerWithDevice:gm_dev];
+    if (!gm_mfx) { printf("gfx_metal: MetalFX setup failed\n"); return 0; }
+    gfxTexDesc td = {GFX_LINEAR, GFX_LINEAR, 0, 0, 0};
+    gfxTarget prev = gm_boundTarget;
+    gm_mfxIn = gfx_TexCreate2D(inW, inH, GFX_RGBA8_FROM_BGRA, &td, NULL);
+    gm_mfxTarget = gfx_TargetCreate();
+    gfx_TargetAttachColor(0, gm_mfxIn);
+    ((GMTarget*)gm_Obj(gm_mfxTarget)).noFlip = 1;
+    gm_boundTarget = prev;
+    gm_mfxInW = inW; gm_mfxInH = inH; gm_mfxOutW = outW; gm_mfxOutH = outH;
+    printf("gfx_metal: MetalFX spatial upscaler %dx%d -> %dx%d\n", inW, inH, outW, outH);
+    return gm_mfxTarget;
+}
+
+int std3D_MfxUpscaleTo(unsigned int dstFbo)
+{
+    GMTex* in = gm_Obj(gm_mfxIn);
+    if (!gm_mfx || dstFbo != 0 || ![in isKindOfClass:[GMTex class]] || !gm_winTex) return 0;
+    gm_EndEncoder();
+    gm_mfx.colorTexture = in.tex;
+    gm_mfx.outputTexture = gm_winTex;
+    gm_mfx.inputContentWidth = gm_mfxInW;
+    gm_mfx.inputContentHeight = gm_mfxInH;
+    [gm_mfx encodeToCommandBuffer:gm_CommandBuffer()];
+    return 1;
+}

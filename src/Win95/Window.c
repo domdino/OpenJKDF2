@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include "General/stdString.h"
 #include "World/sithWorld.h"
+#include "Main/jkCutscene.h"
 #include "Main/sithCommand.h"
 #include "Engine/sithCamera.h"
 #include "Engine/sithKeyFrame.h"
@@ -1352,7 +1353,14 @@ void Window_SdlUpdate()
 #endif
             std3D_DrawMenu();
             std3D_EndScene();
-            if (jkCutscene_isRendering) Window_DevCaptureTick(); // Added (remaster): captures can shoot cutscenes
+            // Added (remaster): captures can shoot cutscenes, and the menus with OPENJKDF2_CAPTURE_MENU=1
+            // (which skips the intro, as Escape would, so the shot lands on the main menu).
+            {
+                const char* pMenu = getenv("OPENJKDF2_CAPTURE_MENU");
+                int bMenu = pMenu && pMenu[0] == '1';
+                if (bMenu && jkCutscene_isRendering) jkCutscene_sub_421410();
+                if (jkCutscene_isRendering || bMenu) Window_DevCaptureTick();
+            }
             SDL_GL_SwapWindow(displayWindow);
         }
         else {

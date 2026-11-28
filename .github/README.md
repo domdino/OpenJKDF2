@@ -78,13 +78,15 @@ That breaks down into concrete engine work:
 - [x] Rebuild the community Neural Upscale pack from its installer (555 textures matched so far)
 - [x] Rebuild from all three Remastered installers, palette-correct (no wrong colours in other levels)
 - [x] Engine fix: HD texture hashes use the level's real palette (coverage went from almost none to dozens per view)
-- [x] Performance: full remaster + HD runs at 156 fps on the MacBook's native screen; a 7680x3240 ultrawide gets automatic render scaling (52 -> 77 fps). The earlier slowdowns were Topaz and Texture God sharing the GPU
+- [x] Performance: full remaster + HD runs at about 107 fps on the MacBook's native screen and 70 fps on a 7680x3240 ultrawide (was 11: light shafts now at half resolution, effects at the scene's size, automatic render scaling to 10 megapixels)
 - [x] Material maps in the engine: roughness, metalness, AO and normal maps per texture (rock defaults to matte)
 - [x] Importer for Texture God output (my own AI upscaling and PBR pipeline)
 - [x] First full Texture God batch in game (217 level textures, gritty look, own pack)
 - [x] Texture God on every level, including per-level palette variants (507 textures in game)
 - [ ] Roughness and normal maps for the wet, grimy look (loader support plus generation)
 - [ ] Upscale and hand-finish key textures (hangar, Nar Shaddaa, Kyle)
+- [x] Procedural water: 3D swell on a fine mesh, ripples, sky and scene reflections, open vs covered (every level with water)
+- [ ] Procedural grass blades, computer screens, rain ([plan](../docs/stage3-grass-plan.md))
 
 ### Stage 4 checklist
 
@@ -107,6 +109,8 @@ That breaks down into concrete engine work:
 - [x] Lightsaber swing trails (only on real swings)
 - [x] First-person hands: Kyle's gloves and sleeves on every weapon view
 - [x] First-person hands v2: bare hands (free PSX arms pack), rounded sleeves, Texture God jacket
+- [x] First-person weapons from the JK Enhanced mod (10-35x the polygons), driven by the original animations with Kyle's arms, Texture God textures
+- [x] Third-person and pickup weapons from JK Enhanced (5-20x the polygons), Texture God textures
 
 ### Stage 5 checklist
 
@@ -119,6 +123,10 @@ That breaks down into concrete engine work:
 ## Latest
 
 Every comparison below is the real 1997 game (original models, textures and lighting) on the left and the remaster on the right. Work in progress lives on feature branches until it's been playtested; the newest items are on [`stage2-atmosphere`](https://github.com/domdino/OpenJKDF2/tree/stage2-atmosphere).
+
+**Procedural water.** The 1997 water was a flat, printed texture. Now every water surface is a fine mesh that a slow swell lifts and drops in 3D, with real ripples on top, mirroring the sky clouds where it's open and the room's own light where it's covered; walls, people and lights reflect in it too. Only the old texture's colour survives. ([clip](../docs/screenshots/stage3-water-barons.mp4))
+
+![Barons Hed canals: 1997 vs procedural water](../docs/screenshots/stage3-water-barons.jpg)
 
 **Baked lighting, light probes and volumetric fog.** Every level's lighting has been re-baked in Blender's Cycles path tracer: the level designers' lights (recovered from the 1997 lighting), every glowing strip and lamp as a real light, and sky light through openings, with shadows and bounce light. Levels use the result as light maps; characters and props take their light from baked light probes (colour, direction, a rim from the light behind them and the glow of the floor under their feet); and the air is filled with volumetric fog lit by the same bake, so it glows red over the hangar strips and stays dark between lights. All 25 levels are baked.
 

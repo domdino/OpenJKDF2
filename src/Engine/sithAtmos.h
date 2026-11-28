@@ -40,6 +40,7 @@ void sithAtmos_GetHeightFog(float* pDensity, float* pGroundZ, float* pFalloff);
 //   cos and sin of the rotation about z, density, 0; tint rgb + glow. Returns how many.
 int sithAtmos_GetVolumes(const rdVector3* pCamPos, float* pCenter, float* pSize, float* pParams, float* pTint, int max);
 void sithAtmos_LoadLevelSettings(const char* name); // Added (remaster): bakeGain, rain (with every level)
+extern float sithAtmos_lightmapFill; // Added (remaster): "lightmapFill", -1 = none
 extern float sithAtmos_rain; // Added (remaster): rain on this level, 0..1 ("rain" in jkgm/atmos/<level>.json)
 extern float sithAtmos_bakeGain; // Added (remaster): per-level light map gain, "bakeGain" in jkgm/atmos/<level>.json
 

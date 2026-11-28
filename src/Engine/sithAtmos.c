@@ -151,6 +151,7 @@ static void sithAtmos_LoadEmitters(const char* path)
 }
 
 float sithAtmos_bakeGain = 1.0f; // Added (remaster): per-level light map gain (bakeGain in jkgm/atmos/<level>.json)
+float sithAtmos_lightmapFill = -1.0f; // Added (remaster): per-level light map fill floor (lightmapFill), -1 = the file's
 float sithAtmos_rain = 0.0f; // Added (remaster): how much it rains on this level (rain in jkgm/atmos/<level>.json), 0 = none
 
 // Added (remaster): the level's settings that don't depend on the atmosphere effects being on
@@ -166,6 +167,13 @@ void sithAtmos_LoadLevelSettings(const char* name)
     // Optional "rain": 0..1, how heavily it rains (std3D_DrawRain; needs the level's shelter map,
     // tools/lightbake/rain.py). 0 when absent.
     float rain = stdJSON_ReadFloat(path, "rain", 0.0f);
+    // Optional "lightmapFill": the floor under the baked light, as a share of the 1997 light
+    // (the light map file's own is 0.35), for levels whose bake missed some of the designer's
+    // lights (the cargo ship's girder room). -1 when absent.
+    float fill = stdJSON_ReadFloat(path, "lightmapFill", -1.0f);
+    if (fill != sithAtmos_lightmapFill && fill >= 0.0f)
+        stdPlatform_Printf("atmos: light map fill %.2f from %s\n", fill, path);
+    sithAtmos_lightmapFill = fill;
     if (gain != sithAtmos_bakeGain && gain != 1.0f)
         stdPlatform_Printf("atmos: light map gain %.2f from %s\n", gain, path);
     if (rain != sithAtmos_rain && rain > 0.0f)

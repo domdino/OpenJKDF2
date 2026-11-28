@@ -739,22 +739,25 @@ void sithCamera_CycleCamera()
 // to g_aimZoom x the FOV (0.7 by default; 1 turns it off) over about 0.18 s, and back out on
 // release, like aiming in modern shooters. The scripted scope/binocular zoom (Mysteries of the
 // Sith) wins while it's active.
+flex_t sithCamera_aimZoomLook = 1.0; // current view fraction (1 = not zoomed); sithControl slows turning by it
+
 void sithCamera_AimZoom(SithCamera* pCamera)
 {
     static flex_t t = 0.0;
     static int bApplied = 0;
     if (!pCamera || !pCamera->rdCamera.pCanvas) return;
-    if (pCamera->bZoomed) return;
+    if (pCamera->bZoomed) { sithCamera_aimZoomLook = 1.0; return; }
     static int bCaptureHeld = -1; // OPENJKDF2_CAPTURE_AIMZOOM=1: captures act as if the trigger is held
     if (bCaptureHeld < 0) { const char* e = getenv("OPENJKDF2_CAPTURE_AIMZOOM"); bCaptureHeld = (e && e[0] == '1'); }
     int bHeld = jkPlayer_aimZoom > 0.0 && jkPlayer_aimZoom < 1.0 && (bCaptureHeld || stdControl_ReadKey(KEY_JOY1_B16, NULL));
     flex_t step = sithTime_g_frameTimeFlex / 0.18;
     if (bHeld) { t += step; if (t > 1.0) t = 1.0; }
     else       { t -= step; if (t < 0.0) t = 0.0; }
-    if (t <= 0.0 && !bApplied) return;
+    if (t <= 0.0 && !bApplied) { sithCamera_aimZoomLook = 1.0; return; }
     flex_t e = t * t * (3.0 - 2.0 * t); // smoothstep: eases in and out
     flex_t zoom = jkPlayer_aimZoom > 0.0 && jkPlayer_aimZoom < 1.0 ? jkPlayer_aimZoom : 1.0;
-    rdCamera_SetFOV(&pCamera->rdCamera, (flex_t)jkPlayer_fov * (1.0 - (1.0 - zoom) * e));
+    sithCamera_aimZoomLook = 1.0 - (1.0 - zoom) * e;
+    rdCamera_SetFOV(&pCamera->rdCamera, (flex_t)jkPlayer_fov * sithCamera_aimZoomLook);
     bApplied = t > 0.0;
 }
 

@@ -873,15 +873,26 @@ static int gm_PrepareDraw(void)
     if (!ps) return 0;
     [gm_enc setRenderPipelineState:ps];
     if (depth) [gm_enc setDepthStencilState:gm_DepthState()];
+    // Offscreen targets are drawn Y-flipped (shaders negate clip y when gfx_yflip is set), so
+    // they're stored bottom-up like OpenGL's: textures sampled from them read the OpenGL way.
+    // The window isn't flipped (it's shown and read back top-down). Flipping mirrors the
+    // winding, so OpenGL's counter-clockwise front face becomes clockwise there.
+    int flipped = gm_boundTarget != 0;
     [gm_enc setCullMode:gm_cullOn ? (gm_cull == GFX_CULL_FRONT ? MTLCullModeFront : MTLCullModeBack) : MTLCullModeNone];
-    [gm_enc setFrontFacingWinding:MTLWindingCounterClockwise];   // OpenGL's default front face
+    [gm_enc setFrontFacingWinding:flipped ? MTLWindingClockwise : MTLWindingCounterClockwise];
 
-    // Viewport and scissor: OpenGL's y counts from the bottom.
+    // Viewport and scissor: OpenGL's y counts from the bottom (already so in flipped targets).
     int tw = colors[0] ? (int)colors[0].width : gm_winW, th = colors[0] ? (int)colors[0].height : gm_winH;
     int vw = gm_vp[2] ? gm_vp[2] : tw, vh = gm_vp[3] ? gm_vp[3] : th;
-    [gm_enc setViewport:(MTLViewport){gm_vp[0], th - (gm_vp[1] + vh), vw, vh, 0.0, 1.0}];
+    [gm_enc setViewport:(MTLViewport){gm_vp[0], flipped ? gm_vp[1] : th - (gm_vp[1] + vh), vw, vh, 0.0, 1.0}];
+    {   // the flip parameters every translated shader reads (tools/glsl2metal.py)
+        NSValue* mv = p.members[@"gfx_yflip"];
+        if (mv) { GMMember m; [mv getValue:&m]; *(float*)((uint8_t*)p.ublob.mutableBytes + m.offset) = flipped ? 1.0f : 0.0f; }
+        mv = p.members[@"gfx_targetH"];
+        if (mv) { GMMember m; [mv getValue:&m]; *(float*)((uint8_t*)p.ublob.mutableBytes + m.offset) = (float)th; }
+    }
     if (gm_scissorOn) {
-        int x = gm_sc[0] < 0 ? 0 : gm_sc[0], y = th - (gm_sc[1] + gm_sc[3]), w = gm_sc[2], h = gm_sc[3];
+        int x = gm_sc[0] < 0 ? 0 : gm_sc[0], y = flipped ? gm_sc[1] : th - (gm_sc[1] + gm_sc[3]), w = gm_sc[2], h = gm_sc[3];
         if (y < 0) { h += y; y = 0; }
         if (x + w > tw) w = tw - x;
         if (y + h > th) h = th - y;

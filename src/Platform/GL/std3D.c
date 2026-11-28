@@ -4145,7 +4145,7 @@ void std3D_DrawRenderList()
                 glUniform1i(uniform_lmOn, bLm);
                 if (bLm) {
                     float fill = (jkPlayer_lightmapFill >= 0.0) ? (float)jkPlayer_lightmapFill : std3D_lmFill;
-                    glUniform4f(uniform_lmParams, fill, std3D_lmGain * (float)jkPlayer_lightmapGain, (float)jkPlayer_lightmapMax, 0.0f);
+                    glUniform4f(uniform_lmParams, fill, std3D_lmGain * sithAtmos_bakeGain * (float)jkPlayer_lightmapGain, (float)jkPlayer_lightmapMax, 0.0f);
                     glUniform3f(uniform_lmCamPos, rdCamera_g_camMatrix.scale.x, rdCamera_g_camMatrix.scale.y, rdCamera_g_camMatrix.scale.z);
                     std3D_fogCamPos[0] = rdCamera_g_camMatrix.scale.x; // Added (remaster): volumetric fog
                     std3D_fogCamPos[1] = rdCamera_g_camMatrix.scale.y;

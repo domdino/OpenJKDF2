@@ -180,8 +180,11 @@ def export_level(level):
         })
     os.makedirs(os.path.join(root, "atmos"), exist_ok=True)
     path = os.path.join(root, "atmos", level + ".json")
+    # Keep any other settings already in the file (e.g. "bakeGain", set by hand).
+    out = json.load(open(path)) if os.path.exists(path) else {}
+    out.update({"level": level, "volumes": vols, "emitters": emits})
     with open(path, "w") as f:
-        json.dump({"level": level, "volumes": vols, "emitters": emits}, f, indent=2)
+        json.dump(out, f, indent=2)
     return path, len(vols) + len(emits)
 
 

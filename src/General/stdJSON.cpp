@@ -205,6 +205,18 @@ int stdJSON_GetInt(const char* pFpath, const char* pKey, int valDefault)
 // numbers go to pOut in that order, (sum of counts) floats per item. pOut must be filled with
 // defaults first: fields an item doesn't have are left alone. Read-only, plain file path (not
 // the engine's virtual file system). Returns the number of items (0 if the file is missing).
+// Added (remaster): a top-level number, or valDefault. Unlike stdJSON_GetFloat it never
+// writes the default back, so it's safe on files made by tools (e.g. jkgm/atmos/<level>.json).
+float stdJSON_ReadFloat(const char* pFpath, const char* pKey, float valDefault)
+{
+    if (!pFpath || !pKey) return valDefault;
+    std::ifstream f(pFpath);
+    if (!f.good()) return valDefault;
+    nlohmann::json j = nlohmann::json::parse(f, nullptr, false, true);
+    if (j.is_discarded() || !j.is_object() || !j.contains(pKey) || !j[pKey].is_number()) return valDefault;
+    return j[pKey].get<float>();
+}
+
 int stdJSON_ReadObjectArray(const char* pFpath, const char* pArrayKey, const char* pSpec, float* pOut, int maxItems)
 {
     if (!pFpath || !pArrayKey || !pSpec || !pOut) return 0;

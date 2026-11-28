@@ -39,6 +39,7 @@ void sithAtmos_GetHeightFog(float* pDensity, float* pGroundZ, float* pFalloff);
 //   center xyz + shape (0 box, 1 ellipsoid); half size xyz + edge softness (0-1);
 //   cos and sin of the rotation about z, density, 0; tint rgb + glow. Returns how many.
 int sithAtmos_GetVolumes(const rdVector3* pCamPos, float* pCenter, float* pSize, float* pParams, float* pTint, int max);
+extern float sithAtmos_bakeGain; // Added (remaster): per-level light map gain, "bakeGain" in jkgm/atmos/<level>.json
 
 // Smoke and steam emitters (same JSON, "emitters" array). Particles are a function of time only
 // (no simulation state): each emitter keeps rate x life particles cycling from birth to death.

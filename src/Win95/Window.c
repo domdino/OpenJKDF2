@@ -1631,6 +1631,14 @@ static void Window_DevCaptureTick(void)
     }
 
     if (state == 2) {
+        // OPENJKDF2_CAPTURE_TURN=deg/s: turn the player steadily while timing (motion checks), by a fixed
+        // step each frame (deg/s at 60 fps), so every run ends on the same view.
+        static float turn = -1.0f;
+        if (turn < 0.0f) { const char* e = getenv("OPENJKDF2_CAPTURE_TURN"); turn = (e && e[0]) ? (float)atof(e) : 0.0f; }
+        if (turn > 0.0f) {
+            SithThing* pT = sithWorld_g_pCurrentWorld ? sithWorld_g_pCurrentWorld->pLocalPlayer : NULL;
+            if (pT) { rdVector3 r = {0.0, (flex_t)(turn / 60.0f), 0.0}; rdMatrix_PreRotate34(&pT->orient, &r); }   // per frame, as at 60 fps: same view whatever the speed
+        }
         // OPENJKDF2_CAPTURE_SEQ=1: also save every timed frame (NAME_0000.png ...) for clips.
         const char* pSeq = getenv("OPENJKDF2_CAPTURE_SEQ");
         if (pSeq && pSeq[0] == '1') {

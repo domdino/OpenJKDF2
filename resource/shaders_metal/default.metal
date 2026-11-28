@@ -27,6 +27,7 @@ struct U {
     float4 u_pplScreen;
     int u_surfFx;
     float u_time;
+    float2 u_jitter;
     float4 u_grass;
     float4 u_grassRect;
     int tex_mode;
@@ -120,6 +121,7 @@ struct FOut {
 #define u_pplScreen (gfxU->u_pplScreen)
 #define u_surfFx (gfxU->u_surfFx)
 #define u_time (gfxU->u_time)
+#define u_jitter (gfxU->u_jitter)
 #define u_grass (gfxU->u_grass)
 #define u_grassRect (gfxU->u_grassRect)
 #define tex_mode (gfxU->tex_mode)
@@ -291,6 +293,7 @@ void run()
         f_light = grassMap4.y;
         f_uv = coord3d.xy * 7.0 + v_normal.w;   
     }
+    gl_Position.xy += u_jitter * gl_Position.w; 
 }
 
 };
@@ -305,6 +308,7 @@ void run()
 #undef u_pplScreen
 #undef u_surfFx
 #undef u_time
+#undef u_jitter
 #undef u_grass
 #undef u_grassRect
 #undef tex_mode
@@ -410,6 +414,7 @@ vertex V2F vmain(VIn in [[stage_in]],
 #define u_pplScreen (gfxU->u_pplScreen)
 #define u_surfFx (gfxU->u_surfFx)
 #define u_time (gfxU->u_time)
+#define u_jitter (gfxU->u_jitter)
 #define u_grass (gfxU->u_grass)
 #define u_grassRect (gfxU->u_grassRect)
 #define tex_mode (gfxU->tex_mode)
@@ -1570,6 +1575,7 @@ fragColorEmiss = finalEmiss;
 #undef u_pplScreen
 #undef u_surfFx
 #undef u_time
+#undef u_jitter
 #undef u_grass
 #undef u_grassRect
 #undef tex_mode

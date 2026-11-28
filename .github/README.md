@@ -88,7 +88,8 @@ That breaks down into concrete engine work:
 - [x] Procedural water: 3D swell on a fine mesh, ripples, sky and scene reflections, open vs covered (every level with water)
 - [x] MetalFX upscaling (Apple's upscaler) on top of the OpenGL renderer: +43 % on a 7680x3240 ultrawide, +92 % at laptop size with the full remaster look ([plan](../docs/metal-plan.md))
 - [x] Native Metal renderer: the whole remaster on Metal, MetalFX native (59.6 fps vs OpenGL's 53.4 on a 7680x3240 ultrawide); the launcher opens it ([design](../docs/metal-stage3-design.md))
-- [ ] Metal tuning: effects in tile memory, temporal MetalFX
+- [x] Temporal MetalFX on Metal: jittered frames, motion vectors from depth and camera; sharper and faster than spatial at laptop size
+- [ ] Metal tuning: effects in tile memory
 - [x] Procedural computer screens: displays glow with scanlines and a rolling refresh band, computer banks blink
 - [x] Procedural grass blades on Katarn's farm: tufts in the green patches, lit like the ground, moving in the wind ([plan](../docs/stage3-grass-plan.md))
 - [x] Rain on the storm levels: falls around the camera, splashes, soaks and ripples the open ground, stops under roofs and indoors

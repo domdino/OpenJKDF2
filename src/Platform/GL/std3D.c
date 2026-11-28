@@ -247,6 +247,12 @@ static GLsizei std3D_grassFieldVerts = 0;
 static int std3D_grassFrame = -1;           // drawn once a frame
 static GLint attribute_v_normal = -1, uniform_grass = -1, uniform_grassMap = -1, uniform_grassRect = -1;
 static GLint uniform_rainWet = -1, uniform_rainMap = -1, uniform_rainRect = -1; // Added (remaster): soaked ground
+static GLint uniform_jitter = -1, rainU_jitter = -1; // Added (remaster): temporal MetalFX jitter
+#ifdef MACOS
+static void std3D_JitterUniform(int loc);
+#else
+static void std3D_JitterUniform(int loc) { (void)loc; }   // no temporal MetalFX here: never jittered
+#endif
 // Added (remaster): rain (tools/lightbake/rain.py, rain_v.glsl): the level's shelter map and a field of
 // streaks drawn around the camera at the start of the effect chain, with the last world camera.
 static gfxTex std3D_rainMapTex = 0;
@@ -682,6 +688,7 @@ int init_resources()
         rainU_rainFar = std3D_tryFindUniform(programRain, "u_rainFar");
         rainU_pos = std3D_tryFindUniform(programRain, "sceneDepth");
         rainU_posTest = std3D_tryFindUniform(programRain, "u_posTest");
+        rainU_jitter = std3D_tryFindUniform(programRain, "u_jitter");
     }
     if (!std3D_loadSimpleTexProgram("shaders/ui", &std3D_uiProgram)) return false;
     if (!std3D_loadSimpleTexProgram("shaders/texfbo", &std3D_texFboStage)) return false;
@@ -802,6 +809,7 @@ int init_resources()
     uniform_grassMap = std3D_tryFindUniform(programDefault, "grassMap");
     uniform_grassRect = std3D_tryFindUniform(programDefault, "u_grassRect");
     uniform_rainWet = std3D_tryFindUniform(programDefault, "u_rainWet");
+    uniform_jitter = std3D_tryFindUniform(programDefault, "u_jitter");
     uniform_rainMap = std3D_tryFindUniform(programDefault, "rainMap");
     uniform_rainRect = std3D_tryFindUniform(programDefault, "u_rainRect");
     uniform_lmOn = std3D_tryFindUniform(programDefault, "u_lmOn");
@@ -1356,6 +1364,7 @@ static void std3D_DrawRain(std3DIntermediateFbo* pOut)
     gfx_Uniform4f(rainU_proj, std3D_ssrProj[0], std3D_ssrProj[1], std3D_ssrProj[2], 0.0f);
     gfx_Uniform4f(rainU_screen, std3D_ssrScreen[0], std3D_ssrScreen[1], 0.0f, 0.0f);
     gfx_Uniform1f(rainU_far, std3D_frameFar);
+    std3D_JitterUniform(rainU_jitter);
     gfx_Uniform1f(rainU_time, (float)((double)SDL_GetTicksNS() / 1e9)); // same clock as the world shader
     float amount = sithAtmos_rain * jkPlayer_rain;
     gfx_Uniform4f(rainU_rain, amount > 1.0f ? 1.0f : amount, STD3D_RAIN_TILE, STD3D_RAIN_COLUMN, 0.35f + 0.25f * (amount > 1.0f ? 1.0f : amount));
@@ -1789,11 +1798,50 @@ static int std3D_LightmapUpdate(void)
 int std3D_MfxAvailable(void);
 unsigned int std3D_MfxPrepare(int inW, int inH, int outW, int outH);
 int std3D_MfxUpscaleTo(unsigned int dstFbo);
+int std3D_MfxTemporalAvailable(void);                          // Added (remaster): temporal MetalFX (Metal build)
+void std3D_MfxSetMode(int temporal);
+void std3D_MfxSetFrame(const float* f, unsigned int depthBuf);
+static int std3D_UpscalerWanted(void);
+// Added (remaster): temporal MetalFX this frame. r_upscaler 1 = automatic: temporal where the window
+// is up to 12 megapixels (there it's both sharper and faster than spatial), spatial above that (on
+// a 7680x3240 ultrawide temporal costs about 5 ms more); 2 = spatial; 3 = temporal. The scene and
+// rain are jittered by a sub-pixel amount each frame (Halton 2, 3 over 8 frames) and MetalFX
+// gathers detail across frames.
+static float std3D_jitter[2] = {0.0f, 0.0f};   // this frame's, in render pixels (x right, y up)
+static int std3D_TemporalWanted(void)
+{
+    if (!std3D_UpscalerWanted() || !std3D_MfxTemporalAvailable()) return 0;
+    if (jkPlayer_upscaler == 3) return 1;
+    return jkPlayer_upscaler == 1 && (double)Window_xSize * Window_ySize <= 12.0e6;
+}
+static int std3D_TemporalActive(void)
+{
+    return std3D_TemporalWanted() && std3D_pFb && std3D_pFb->grade.w > 0 && std3D_pFb->grade.w < Window_xSize;
+}
+static float std3D_Halton(int i, int b) { float f = 1.0f, r = 0.0f; while (i > 0) { f /= b; r += f * (i % b); i /= b; } return r; }
+static void std3D_JitterUpdate(void)
+{
+    static int lastFrame = -1;
+    if (lastFrame == std3D_frameCount) return;
+    lastFrame = std3D_frameCount;
+    if (!std3D_TemporalActive()) { std3D_jitter[0] = std3D_jitter[1] = 0.0f; return; }
+    int i = (std3D_frameCount % 8) + 1;
+    std3D_jitter[0] = std3D_Halton(i, 2) - 0.5f;
+    std3D_jitter[1] = std3D_Halton(i, 3) - 0.5f;
+}
+static void std3D_JitterUniform(int loc)
+{
+    if (loc < 0) return;
+    std3D_JitterUpdate();
+    float w = std3D_pFb && std3D_pFb->w > 0 ? (float)std3D_pFb->w : 1.0f, h = std3D_pFb && std3D_pFb->h > 0 ? (float)std3D_pFb->h : 1.0f;
+    gfx_Uniform2f(loc, 2.0f * std3D_jitter[0] / w, 2.0f * std3D_jitter[1] / h);
+}
+
 static int std3D_UpscalerWanted(void)
 {
     // Needs the grade pass (the upscaler sits between it and the window).
     // (In the Metal build these three functions are native, in gfx_metal.m.)
-    return jkPlayer_upscaler == 1 && jkPlayer_enableGrade && !jkGuiBuildMulti_bRendering && std3D_MfxAvailable();
+    return jkPlayer_upscaler >= 1 && jkPlayer_enableGrade && !jkGuiBuildMulti_bRendering && std3D_MfxAvailable();
 }
 #endif
 
@@ -1834,6 +1882,9 @@ int std3D_StartScene()
         double px = (double)Window_xSize * Window_ySize;
         double s = fmin(0.67, sqrt(6.25e6 / px));
         if (s < 0.5) s = 0.5;
+        // Temporal MetalFX gathers detail over frames, so it starts from less (r_temporalScale).
+        if (std3D_TemporalWanted() && jkPlayer_temporalScale > 0.0 && s > jkPlayer_temporalScale)
+            s = jkPlayer_temporalScale;
         if (supersample_level > s) supersample_level = s;
     }
 #endif
@@ -3951,7 +4002,26 @@ void std3D_DrawSceneFbo()
         std3DIntermediateFbo mfxIn;
         int bMfx = 0;
         if (std3D_UpscalerWanted() && std3D_pFb->grade.w < Window_xSize) {
+            int bTemporal = std3D_TemporalActive();
+            std3D_MfxSetMode(bTemporal);
             unsigned int fbo = std3D_MfxPrepare(std3D_pFb->grade.w, std3D_pFb->grade.h, Window_xSize, Window_ySize);
+            if (fbo && bTemporal) {
+                // This frame's jitter and camera for the motion vectors; a camera jump (cut, level
+                // change, teleport) resets MetalFX's history.
+                static float lastCam[3];
+                static int bHaveLast = 0;
+                float dx = std3D_frameCam[0] - lastCam[0], dy = std3D_frameCam[1] - lastCam[1], dz = std3D_frameCam[2] - lastCam[2];
+                float f[21];
+                f[0] = std3D_jitter[0]; f[1] = std3D_jitter[1];
+                f[2] = std3D_frameCam[0]; f[3] = std3D_frameCam[1]; f[4] = std3D_frameCam[2];
+                for (int k = 0; k < 9; k++) f[5 + k] = std3D_skyWorldAxes[k];
+                f[14] = std3D_ssrProj[0]; f[15] = std3D_ssrProj[1]; f[16] = std3D_ssrProj[2];
+                f[17] = std3D_ssrScreen[0]; f[18] = std3D_ssrScreen[1]; f[19] = std3D_frameFar;
+                f[20] = (!bHaveLast || dx * dx + dy * dy + dz * dz > 0.3f * 0.3f) ? 1.0f : 0.0f;
+                memcpy(lastCam, std3D_frameCam, sizeof(lastCam));
+                bHaveLast = 1;
+                std3D_MfxSetFrame(f, std3D_pFb->rbo);
+            }
             if (fbo) {
                 memset(&mfxIn, 0, sizeof(mfxIn));
                 mfxIn.fbo = fbo;
@@ -4312,6 +4382,7 @@ void std3D_DrawRenderList()
                 }
             }
             gfx_Uniform1f(uniform_pplWetness, jkPlayer_wetness);
+            std3D_JitterUniform(uniform_jitter); // Added (remaster): temporal MetalFX
             { // Added (remaster): where it rains, soaked ground (default_f.glsl) from the shelter map
                 float rw = (std3D_rainMapTex && jkPlayer_bRain) ? sithAtmos_rain * jkPlayer_rain : 0.0f;
                 gfx_Uniform1f(uniform_rainWet, rw > 1.0f ? 1.0f : rw);

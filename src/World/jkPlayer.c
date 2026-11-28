@@ -121,7 +121,8 @@ flex_t jkPlayer_skySunElevation = -999.0;                   // Added (remaster):
 flex_t jkPlayer_saberGlowStrength = 1.0;                    // Added (remaster)
 int jkPlayer_bSaberTrails = 1;                              // Added (remaster): swing trails
 int jkPlayer_bAutoRenderScale = 1;                          // Added (remaster): render scale for huge displays
-int jkPlayer_upscaler = 1;                                  // Added (remaster): 1 = MetalFX upscaling (macOS), render smaller
+flex_t jkPlayer_temporalScale = 0.5; // Added (remaster): render scale with temporal MetalFX (r_temporalScale)
+int jkPlayer_upscaler = 1;                                  // Added (remaster): MetalFX upscaling (macOS), render smaller: 1 = auto (temporal up to 12 MP, else spatial), 2 = spatial, 3 = temporal, 0 = off
 int jkPlayer_bHdCutscenes = 1;                              // Added (remaster): play hdvideo/ replacements
 flex_t jkPlayer_gamma = 1.0;
 int jkPlayer_bEnableJkgm = 1;
@@ -335,6 +336,7 @@ void jkPlayer_StartupVars()
     sithCvar_RegisterFlex("r_skySunElevation",          -999.0,                     &jkPlayer_skySunElevation,          CVARFLAG_LOCAL);
     // Very large displays (over ~14 megapixels) render the 3D scene scaled down to that budget.
     sithCvar_RegisterBool("r_autoRenderScale",          1,                          &jkPlayer_bAutoRenderScale,         CVARFLAG_LOCAL);
+    sithCvar_RegisterFlex("r_temporalScale",            0.5,                        &jkPlayer_temporalScale,            CVARFLAG_LOCAL); // Added (remaster)
     sithCvar_RegisterInt("r_upscaler",                  1,                          &jkPlayer_upscaler,                 CVARFLAG_LOCAL);
     // Play HD replacement cutscenes from hdvideo/<name>.mov|mp4|m4v when they exist (macOS).
     sithCvar_RegisterBool("r_hdCutscenes",              1,                          &jkPlayer_bHdCutscenes,             CVARFLAG_LOCAL);

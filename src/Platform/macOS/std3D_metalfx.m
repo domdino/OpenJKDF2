@@ -28,7 +28,10 @@ typedef struct {
 static id<MTLDevice> mfx_dev = nil;
 static id<MTLCommandQueue> mfx_queue = nil;
 static id<MTLFXSpatialScaler> mfx_scaler = nil;
-static MfxImage mfx_in, mfx_out;
+static MfxImage mfx_inA[2], mfx_outA[2];   // double-buffered: frame N upscales while N-1 is shown
+static id<MTLCommandBuffer> mfx_cb[2];
+static int mfx_cur = 0, mfx_haveOut = 0;
+static int mfx_inW = 0, mfx_inH = 0, mfx_outW = 0, mfx_outH = 0;
 static int mfx_state = 0;   // 0 = not tried, 1 = ready, -1 = unavailable
 
 static void mfx_FreeImage(MfxImage* im)
@@ -97,9 +100,11 @@ int std3D_MfxAvailable(void)
 unsigned int std3D_MfxPrepare(int inW, int inH, int outW, int outH)
 {
     if (!std3D_MfxAvailable() || inW <= 0 || inH <= 0 || outW <= 0 || outH <= 0) return 0;
-    if (mfx_scaler && mfx_in.w == inW && mfx_in.h == inH && mfx_out.w == outW && mfx_out.h == outH)
-        return mfx_in.fbo;
+    if (mfx_scaler && mfx_inW == inW && mfx_inH == inH && mfx_outW == outW && mfx_outH == outH)
+        return mfx_inA[mfx_cur].fbo;
+    for (int i = 0; i < 2; i++) { if (mfx_cb[i]) [mfx_cb[i] waitUntilCompleted]; mfx_cb[i] = nil; }
     mfx_scaler = nil;
+    mfx_haveOut = 0;
     MTLFXSpatialScalerDescriptor* sd = [MTLFXSpatialScalerDescriptor new];
     sd.inputWidth = inW;
     sd.inputHeight = inH;
@@ -109,39 +114,47 @@ unsigned int std3D_MfxPrepare(int inW, int inH, int outW, int outH)
     sd.outputTextureFormat = MTLPixelFormatBGRA8Unorm;
     sd.colorProcessingMode = MTLFXSpatialScalerColorProcessingModePerceptual;   // graded, display-ready
     id<MTLFXSpatialScaler> sc = [sd newSpatialScalerWithDevice:mfx_dev];
-    if (!sc || !mfx_MakeImage(&mfx_in, inW, inH, sc.colorTextureUsage)
-        || !mfx_MakeImage(&mfx_out, outW, outH, sc.outputTextureUsage)) {
+    int ok = sc != nil;
+    for (int i = 0; ok && i < 2; i++)
+        ok = mfx_MakeImage(&mfx_inA[i], inW, inH, sc.colorTextureUsage) && mfx_MakeImage(&mfx_outA[i], outW, outH, sc.outputTextureUsage);
+    if (!ok) {
         printf("metalfx: setup failed for %dx%d -> %dx%d\n", inW, inH, outW, outH);
-        mfx_FreeImage(&mfx_in);
-        mfx_FreeImage(&mfx_out);
+        for (int i = 0; i < 2; i++) { mfx_FreeImage(&mfx_inA[i]); mfx_FreeImage(&mfx_outA[i]); }
         return 0;
     }
     mfx_scaler = sc;
+    mfx_inW = inW; mfx_inH = inH; mfx_outW = outW; mfx_outH = outH;
     printf("metalfx: spatial upscaler %dx%d -> %dx%d\n", inW, inH, outW, outH);
-    return mfx_in.fbo;
+    return mfx_inA[mfx_cur].fbo;
 }
 
-// Upscale what OpenGL drew into the input image, then copy the result onto dstFbo (the window).
+// Upscale what OpenGL drew into this frame's input image (on the GPU, not waited for), and copy
+// the previous frame's finished upscale onto dstFbo (the window): one frame of latency instead
+// of the CPU stalling every frame until the GPU catches up. The very first frame waits.
 int std3D_MfxUpscaleTo(unsigned int dstFbo)
 {
     if (!mfx_scaler) return 0;
+    int cur = mfx_cur, prev = cur ^ 1;
     glFlush();   // OpenGL's writes to the shared input must reach the GPU before Metal reads them
     id<MTLCommandBuffer> cb = [mfx_queue commandBuffer];
-    mfx_scaler.colorTexture = mfx_in.mtl;
-    mfx_scaler.outputTexture = mfx_out.mtl;
-    mfx_scaler.inputContentWidth = mfx_in.w;
-    mfx_scaler.inputContentHeight = mfx_in.h;
+    mfx_scaler.colorTexture = mfx_inA[cur].mtl;
+    mfx_scaler.outputTexture = mfx_outA[cur].mtl;
+    mfx_scaler.inputContentWidth = mfx_inW;
+    mfx_scaler.inputContentHeight = mfx_inH;
     [mfx_scaler encodeToCommandBuffer:cb];
     [cb commit];
-    [cb waitUntilScheduled];
-    [cb waitUntilCompleted];
+    mfx_cb[cur] = cb;
+    int show = prev;
+    if (!mfx_haveOut) { [cb waitUntilCompleted]; show = cur; mfx_haveOut = 1; }
+    else if (mfx_cb[prev]) [mfx_cb[prev] waitUntilCompleted];   // nearly always done already
     GLint prevRead = 0, prevDraw = 0;
     glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &prevRead);
     glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &prevDraw);
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, mfx_out.fbo);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, mfx_outA[show].fbo);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, dstFbo);
-    glBlitFramebuffer(0, 0, mfx_out.w, mfx_out.h, 0, 0, mfx_out.w, mfx_out.h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glBlitFramebuffer(0, 0, mfx_outW, mfx_outH, 0, 0, mfx_outW, mfx_outH, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, prevRead);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, prevDraw);
+    mfx_cur = prev;   // next frame draws into the other input (its upscale is finished by then)
     return 1;
 }

@@ -53,7 +53,7 @@ static void gfx_GlSampling(GLenum target, const gfxTexDesc* d)
         glTexParameteri(target, GL_TEXTURE_BASE_LEVEL, 0);
         glTexParameteri(target, GL_TEXTURE_MAX_LEVEL, d->maxLevel > 0 ? d->maxLevel : 0);
     }
-    if (d->anisotropy > 1.0f) glTexParameterf(target, GL_TEXTURE_MAX_ANISOTROPY_EXT, d->anisotropy);
+    if (d->anisotropy > 0.0f) glTexParameterf(target, GL_TEXTURE_MAX_ANISOTROPY_EXT, d->anisotropy);
 }
 
 gfxTex gfx_TexCreate2D(int w, int h, gfxFormat fmt, const gfxTexDesc* d, const void* data)

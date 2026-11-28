@@ -43,7 +43,7 @@ typedef struct {
     int repeat;          // 1 = wrap, 0 = clamp to edge
     int maxLevel;        // highest mip level allowed; 0 = leave the API's default, -1 = level 0 only
     int genMips;         // 1 = build mips from the data right after creating
-    float anisotropy;    // > 1 = anisotropic filtering
+    float anisotropy;    // anisotropic filtering amount; 0 = leave as is, 1 = off
     int uploadHalf;      // 16F formats: the data is already half floats
 } gfxTexDesc;
 

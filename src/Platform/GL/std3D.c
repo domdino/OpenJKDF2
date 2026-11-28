@@ -918,24 +918,8 @@ void std3D_TrueColorTexDesc(int bFilter, gfxTexDesc* d)
     d->genMips = 1;
     d->minFilter = bFilter ? GFX_LINEAR_MIP_LINEAR : GFX_NEAREST;
     d->magFilter = bFilter ? GFX_LINEAR : GFX_NEAREST;
-    d->anisotropy = bFilter ? std3D_TrueColorAniso() : 1.0f;
-}
-
-void std3D_SetTrueColorFiltering(int bFilter, int bGenMips)
-{
     float aniso = std3D_TrueColorAniso();
-    float maxAniso = std3D_maxAniso;
-
-    if (bGenMips) {
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 1000);
-        glGenerateMipmap(GL_TEXTURE_2D);
-    }
-
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, bFilter ? GL_LINEAR : GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, bFilter ? GL_LINEAR_MIPMAP_LINEAR : GL_NEAREST);
-    if (maxAniso > 1.0f)
-        glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, bFilter ? aniso : 1.0f);
+    d->anisotropy = (std3D_maxAniso > 1.0f) ? (bFilter ? aniso : 1.0f) : 0.0f; // only where supported
 }
 
 int std3D_Startup()
@@ -1085,10 +1069,8 @@ static void std3D_SkyUpdatePanorama(void)
     glUniform3fv(std3D_skyU_horizon, 1, p->horizon);
     glUniform4f(std3D_skyU_layer, p->cloudBase, p->cloudTop, sithSky_GetCoverage(p), p->density);
     glUniform2f(std3D_skyU_wind, (float)fmod(t * p->wind, 360.0), (float)fmod(t * p->wind * 0.35, 360.0));
-    glActiveTexture(GL_TEXTURE0 + 3);
-    glBindTexture(GL_TEXTURE_3D, std3D_skyShapeTex);
-    glActiveTexture(GL_TEXTURE0 + 4);
-    glBindTexture(GL_TEXTURE_3D, std3D_skyDetailTex);
+    gfx_TexBind3D(3, std3D_skyShapeTex);
+    gfx_TexBind3D(4, std3D_skyDetailTex);
     glActiveTexture(GL_TEXTURE0);
 
     glDisable(GL_BLEND);
@@ -1141,10 +1123,8 @@ static void std3D_SkyUpdatePanorama(void)
     }
     std3D_skyFilled = 1;
 
-    glActiveTexture(GL_TEXTURE0 + 3);
-    glBindTexture(GL_TEXTURE_3D, 0);
-    glActiveTexture(GL_TEXTURE0 + 4);
-    glBindTexture(GL_TEXTURE_3D, 0);
+    gfx_TexBind3D(3, 0);
+    gfx_TexBind3D(4, 0);
     glActiveTexture(GL_TEXTURE0);
 }
 
@@ -1947,10 +1927,8 @@ static void std3D_PresentSWWorld(void)
     GL_tmpTris[0].v1 = 1; GL_tmpTris[0].v2 = 0; GL_tmpTris[0].v3 = 2;
     GL_tmpTris[1].v1 = 0; GL_tmpTris[1].v2 = 3; GL_tmpTris[1].v3 = 2;
 
-    glActiveTexture(GL_TEXTURE0 + 0);
-    glBindTexture(GL_TEXTURE_2D, std3D_swWorldTexId);
-    glActiveTexture(GL_TEXTURE0 + 1);
-    glBindTexture(GL_TEXTURE_2D, displaypal_texture);
+    gfx_TexBind(0, std3D_swWorldTexId);
+    gfx_TexBind(1, displaypal_texture);
     glActiveTexture(GL_TEXTURE0 + 0);
     glUniform1i(programMenu_uniform_tex, 0);
     glUniform1i(programMenu_uniform_displayPalette, 1);
@@ -2073,8 +2051,7 @@ static void std3D_DrawCutsceneHD(float x, float y, float w, float h)
     glUniform1f(std3D_uiProgram.uniform_param2, 1.0);
     glUniform1f(std3D_uiProgram.uniform_param3, jkPlayer_gamma);
     glUniform1i(std3D_uiProgram.uniform_tex, 0);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, std3D_cutsceneTex);
+    gfx_TexBind(0, std3D_cutsceneTex);
 
     glBindBuffer(GL_ARRAY_BUFFER, menu_vbo_all);
     glBufferData(GL_ARRAY_BUFFER, sizeof(v), v, GL_STREAM_DRAW);
@@ -2348,24 +2325,18 @@ void std3D_DrawMenu()
         std3D_DrawMenuSubrect(menu_w - 48, 0, 48, 128, Window_xSize - (48*hudScale), 0, hudScale);
     }
 
-    glActiveTexture(GL_TEXTURE0 + 4);
-    glBindTexture(GL_TEXTURE_2D, blank_tex);
-    glActiveTexture(GL_TEXTURE0 + 3);
-    glBindTexture(GL_TEXTURE_2D, blank_tex);
-    glActiveTexture(GL_TEXTURE0 + 2);
-    glBindTexture(GL_TEXTURE_2D, blank_tex);
-    glActiveTexture(GL_TEXTURE0 + 1);
-    glBindTexture(GL_TEXTURE_2D, blank_tex);
-    glActiveTexture(GL_TEXTURE0 + 0);
-    glBindTexture(GL_TEXTURE_2D, blank_tex);
+    gfx_TexBind(4, blank_tex);
+    gfx_TexBind(3, blank_tex);
+    gfx_TexBind(2, blank_tex);
+    gfx_TexBind(1, blank_tex);
+    gfx_TexBind(0, blank_tex);
     
     glActiveTexture(GL_TEXTURE0 + 0);
-    glBindTexture(GL_TEXTURE_2D, Video_menuTexId);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, Video_menuBuffer.format.width, Video_menuBuffer.format.height, GL_RED, GL_UNSIGNED_BYTE, Video_menuBuffer.sdlSurface->pixels);
+    gfx_TexUpdate2DRows(Video_menuTexId, 0, 0, Video_menuBuffer.format.width, Video_menuBuffer.format.height, GFX_R8,
+                        Video_menuBuffer.sdlSurface->pitch, Video_menuBuffer.sdlSurface->pixels); // Added (remaster): graphics layer
 
     //GLushort data_elements[32 * 3];
-    glActiveTexture(GL_TEXTURE0 + 1);
-    glBindTexture(GL_TEXTURE_2D, displaypal_texture);
+    gfx_TexBind(1, displaypal_texture);
 
     glActiveTexture(GL_TEXTURE0 + 0);
     glUniform1i(programMenu_uniform_tex, 0);
@@ -2497,23 +2468,16 @@ void std3D_DrawMapOverlay()
     // Main View
     std3D_DrawMenuSubrect(0, 0, menu_w, menu_h, 0, 0, 0.0);
 
-    glActiveTexture(GL_TEXTURE0 + 4);
-    glBindTexture(GL_TEXTURE_2D, blank_tex);
-    glActiveTexture(GL_TEXTURE0 + 3);
-    glBindTexture(GL_TEXTURE_2D, blank_tex);
-    glActiveTexture(GL_TEXTURE0 + 2);
-    glBindTexture(GL_TEXTURE_2D, blank_tex);
-    glActiveTexture(GL_TEXTURE0 + 1);
-    glBindTexture(GL_TEXTURE_2D, blank_tex);
-    glActiveTexture(GL_TEXTURE0 + 0);
-    glBindTexture(GL_TEXTURE_2D, blank_tex);
+    gfx_TexBind(4, blank_tex);
+    gfx_TexBind(3, blank_tex);
+    gfx_TexBind(2, blank_tex);
+    gfx_TexBind(1, blank_tex);
+    gfx_TexBind(0, blank_tex);
     
-    glActiveTexture(GL_TEXTURE0 + 0);
-    glBindTexture(GL_TEXTURE_2D, Video_overlayTexId);
+    gfx_TexBind(0, Video_overlayTexId);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, Video_overlayMapBuffer.format.width, Video_overlayMapBuffer.format.height, GL_RED, GL_UNSIGNED_BYTE, Video_overlayMapBuffer.sdlSurface->pixels);
 
-    glActiveTexture(GL_TEXTURE0 + 1);
-    glBindTexture(GL_TEXTURE_2D, displaypal_texture);
+    gfx_TexBind(1, displaypal_texture);
 
     glActiveTexture(GL_TEXTURE0 + 0);
     glUniform1i(programMenu_uniform_tex, 0);
@@ -2922,8 +2886,7 @@ void std3D_DrawUIRenderList()
     glUniform1i(std3D_uiProgram.uniform_tex2, 1);
     glUniform1i(std3D_uiProgram.uniform_tex3, 2);
 
-    glActiveTexture(GL_TEXTURE0 + 0);
-    glBindTexture(GL_TEXTURE_2D, blank_tex_white);
+    gfx_TexBind(0, blank_tex_white);
     
     {
     
@@ -3154,16 +3117,13 @@ void std3D_DrawSimpleTex(std3DSimpleTexStage* pStage, std3DIntermediateFbo* pFbo
     GL_tmpVerticesAmt = 4;
     GL_tmpTrisAmt = 2;
     
-    glActiveTexture(GL_TEXTURE0 + 0);
-    glBindTexture(GL_TEXTURE_2D, texId);
+    gfx_TexBind(0, texId);
     if (gen_mips)
         glGenerateMipmap(GL_TEXTURE_2D);
-    glActiveTexture(GL_TEXTURE0 + 1);
-    glBindTexture(GL_TEXTURE_2D, texId2 ? texId2 : blank_tex);
+    gfx_TexBind(1, texId2 ? texId2 : blank_tex);
     if (texId2 && gen_mips)
         glGenerateMipmap(GL_TEXTURE_2D);
-    glActiveTexture(GL_TEXTURE0 + 2);
-    glBindTexture(GL_TEXTURE_2D, texId3 ? texId3 : blank_tex);
+    gfx_TexBind(2, texId3 ? texId3 : blank_tex);
     if (texId3 && gen_mips)
         glGenerateMipmap(GL_TEXTURE_2D);
 
@@ -3485,8 +3445,7 @@ void std3D_DrawSceneFbo()
         glUniform1f(std3D_ssrUniformStrength, jkPlayer_reflectionStrength);
         glUniform1f(std3D_ssrUniformRoughness, jkPlayer_reflectionRoughness);
         glUniform1i(std3D_ssrUniformTexMat, 5);
-        glActiveTexture(GL_TEXTURE0 + 5);
-        glBindTexture(GL_TEXTURE_2D, std3D_pFb->tex5);
+        gfx_TexBind(5, std3D_pFb->tex5);
         glActiveTexture(GL_TEXTURE0);
         glBlendFunc(GL_ONE, GL_ONE);
         std3D_DrawSimpleTex(&std3D_ssrStage, pOut, std3D_pFb->tex0, std3D_pFb->tex4,
@@ -3754,8 +3713,7 @@ void std3D_DrawSceneFbo()
     {
         std3D_GradeUpdateLut();
         glUseProgram(std3D_gradeStage.program);
-        glActiveTexture(GL_TEXTURE0 + 3);
-        glBindTexture(GL_TEXTURE_3D, std3D_gradeLutSize ? std3D_gradeLutTex : 0);
+        gfx_TexBind3D(3, std3D_gradeLutSize ? std3D_gradeLutTex : 0);
         glActiveTexture(GL_TEXTURE0);
         glUniform1i(std3D_gradeUniformLut, 3);
         glUniform1f(std3D_gradeUniformLutSize, (float)std3D_gradeLutSize);
@@ -3789,8 +3747,7 @@ void std3D_DrawSceneFbo()
 #endif
         glEnable(GL_BLEND);
 
-        glActiveTexture(GL_TEXTURE0 + 3);
-        glBindTexture(GL_TEXTURE_3D, 0);
+        gfx_TexBind3D(3, 0);
         glActiveTexture(GL_TEXTURE0);
     }
 
@@ -3805,8 +3762,7 @@ void std3D_DoTex(rdDDrawSurface* tex, rdTri* tri, int tris_left)
         glActiveTexture(GL_TEXTURE0 + 4);
         glBindTexture(GL_TEXTURE_2D, blank_tex); // displace
 
-        glActiveTexture(GL_TEXTURE0 + 0);
-        glBindTexture(GL_TEXTURE_2D, blank_tex_white);
+        gfx_TexBind(0, blank_tex_white);
         glUniform1i(uniform_tex_mode, TEX_MODE_TEST);
         glUniform1i(uniform_blend_mode, 2);
         return;
@@ -3851,10 +3807,8 @@ void std3D_DoTex(rdDDrawSurface* tex, rdTri* tri, int tris_left)
         glBindTexture(GL_TEXTURE_2D, displace_tex_id);
     }
     // Added (remaster): material maps (ORM, normal), when the HD pack provides them.
-    glActiveTexture(GL_TEXTURE0 + 5);
-    glBindTexture(GL_TEXTURE_2D, tex->orm_texture_id ? tex->orm_texture_id : blank_tex);
-    glActiveTexture(GL_TEXTURE0 + 6);
-    glBindTexture(GL_TEXTURE_2D, tex->normal_texture_id ? tex->normal_texture_id : blank_tex);
+    gfx_TexBind(5, tex->orm_texture_id ? tex->orm_texture_id : blank_tex);
+    gfx_TexBind(6, tex->normal_texture_id ? tex->normal_texture_id : blank_tex);
     glUniform1i(uniform_hasOrm, tex->orm_texture_id != 0);
     glUniform1i(uniform_hasNormal, tex->normal_texture_id != 0);
     glUniform1i(uniform_surfFx, tex->surf_fx > 0 ? tex->surf_fx : 0);
@@ -3968,16 +3922,11 @@ void std3D_DrawRenderList()
     
     glUniform1i(uniform_tex_mode, TEX_MODE_TEST);
     glUniform1i(uniform_blend_mode, 2);
-    glActiveTexture(GL_TEXTURE0 + 4);
-    glBindTexture(GL_TEXTURE_2D, blank_tex);
-    glActiveTexture(GL_TEXTURE0 + 3);
-    glBindTexture(GL_TEXTURE_2D, blank_tex);
-    glActiveTexture(GL_TEXTURE0 + 2);
-    glBindTexture(GL_TEXTURE_2D, worldpal_lights_texture);
-    glActiveTexture(GL_TEXTURE0 + 1);
-    glBindTexture(GL_TEXTURE_2D, worldpal_texture);
-    glActiveTexture(GL_TEXTURE0 + 0);
-    glBindTexture(GL_TEXTURE_2D, blank_tex_white);
+    gfx_TexBind(4, blank_tex);
+    gfx_TexBind(3, blank_tex);
+    gfx_TexBind(2, worldpal_lights_texture);
+    gfx_TexBind(1, worldpal_texture);
+    gfx_TexBind(0, blank_tex_white);
     
     glUniform1i(uniform_tex, 0);
     glUniform1i(uniform_worldPalette, 1);
@@ -4105,10 +4054,8 @@ void std3D_DrawRenderList()
                     std3D_fogCamPos[2] = rdCamera_g_camMatrix.scale.z;
                     glUniform1i(uniform_lmAtlas, 8);
                     glUniform1i(uniform_lmData, 9);
-                    glActiveTexture(GL_TEXTURE0 + 8);
-                    glBindTexture(GL_TEXTURE_2D, std3D_lmAtlas);
-                    glActiveTexture(GL_TEXTURE0 + 9);
-                    glBindTexture(GL_TEXTURE_2D, std3D_lmData);
+                    gfx_TexBind(8, std3D_lmAtlas);
+                    gfx_TexBind(9, std3D_lmData);
                     glActiveTexture(GL_TEXTURE0);
                 }
 
@@ -4127,8 +4074,7 @@ void std3D_DrawRenderList()
                     glUniform4f(uniform_skyBelow, sp->below[0], sp->below[1], sp->below[2], sp->exposure);
                     glUniform4f(uniform_skyFlash, fdir[0], fdir[1], fdir[2], flash);
                     glUniform1i(uniform_skyPano, 7);
-                    glActiveTexture(GL_TEXTURE0 + 7);
-                    glBindTexture(GL_TEXTURE_2D, std3D_skyPano.tex);
+                    gfx_TexBind(7, std3D_skyPano.tex);
                     glActiveTexture(GL_TEXTURE0);
                     glUniform1i(uniform_skyOn, 1);
                 }
@@ -5012,29 +4958,18 @@ void std3D_UpdateSettings()
         if (!tex) continue;
 
         if (!std3D_aLoadedTextures[i]) continue;
-        glBindTexture(GL_TEXTURE_2D, std3D_aLoadedTextures[i]);
 
-        // Added (remaster): true-colour textures get mips + anisotropic via the shared helper.
-        // 8-bit paletted textures stay nearest here; their filtering happens in the shader.
-        if (tex->is_16bit)
-        {
-            std3D_SetTrueColorFiltering(jkPlayer_enableTextureFilter, 0);
-        }
-        else
-        {
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        }
-
-        if (tex->emissive_texture_id != 0) {
-            glBindTexture(GL_TEXTURE_2D, tex->emissive_texture_id);
-            std3D_SetTrueColorFiltering(jkPlayer_enableTextureFilter, 0);
-        }
-
-        if (tex->displacement_texture_id != 0) {
-            glBindTexture(GL_TEXTURE_2D, tex->displacement_texture_id);
-            std3D_SetTrueColorFiltering(jkPlayer_enableTextureFilter, 0);
-        }
+        // Added (remaster): graphics layer. True-colour textures (and their glow and height maps)
+        // take the filtering setting, keeping their mips; 8-bit paletted textures stay nearest
+        // (their filtering happens in the shader). Wrap stays repeat, as created.
+        gfxTexDesc tc;
+        std3D_TrueColorTexDesc(jkPlayer_enableTextureFilter, &tc);
+        tc.maxLevel = 0;   // leave the mip chain as it is
+        tc.genMips = 0;
+        static const gfxTexDesc pal = {GFX_NEAREST, GFX_NEAREST, 1, 0, 0};
+        gfx_TexSetSampling(std3D_aLoadedTextures[i], tex->is_16bit ? &tc : &pal);
+        if (tex->emissive_texture_id != 0) gfx_TexSetSampling(tex->emissive_texture_id, &tc);
+        if (tex->displacement_texture_id != 0) gfx_TexSetSampling(tex->displacement_texture_id, &tc);
     }
 
 #if 0

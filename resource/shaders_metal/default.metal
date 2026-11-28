@@ -582,6 +582,7 @@ void ppl_compute(float3 P, float3 N, float rough, float metal, thread float3& di
 
 
 float saberHash(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
+float screenHash(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); } 
 float saberNoise(float x)
 {
     float i = floor(x);
@@ -1272,6 +1273,41 @@ if (saberRgbEnabled != 0)
         recolorAmount
     );
 }
+
+    
+    
+    
+    
+    
+    float scrLines = uvp.y * 256.0;                          
+    float scrLineW = fwidth(scrLines);                       
+    if ((u_surfFx == 2 || u_surfFx == 3) && u_ppl != 0 && INVZ > 0.0)
+    {
+        float3 scr = sampled_color.rgb;
+        float scrL = luminance(scr);
+        if (u_surfFx == 2)
+        {
+            float lineAA = 1.0 - smoothstep(0.25, 0.6, scrLineW);
+            float scan = mix(1.0, 0.82 + 0.18 * (0.5 + 0.5 * cos(scrLines * 6.2831853)), lineAA);
+            float roll = exp(-pow((fract(uvp.y * 0.5 - u_time * 0.11) - 0.5) * 9.0, 2.0)) * 0.16;
+            float flick = 1.0 + 0.025 * sin(u_time * 47.0) * sin(u_time * 13.0 + 1.7);
+            float3 lit = scr * (1.15 * scan + roll) * flick;
+            main_color.rgb = mix(main_color.rgb, lit, 0.85);
+            color_add_emiss.rgb += lit * 0.2;
+        }
+        else
+        {
+            float mx = max(scr.r, max(scr.g, scr.b)), mn = min(scr.r, min(scr.g, scr.b));
+            float led = max(smoothstep(0.22, 0.4, mx - mn) * smoothstep(0.3, 0.55, mx), smoothstep(0.62, 0.85, scrL));
+            float2 cell = floor(uvp * 48.0);                       
+            float h = screenHash(cell);
+            float rate = 0.4 + h * 2.2;                          
+            float on = step(0.35, screenHash(cell + floor(u_time * rate + h * 17.0) * 0.731));
+            float k = mix(1.0, mix(0.22, 1.6, on), led);
+            main_color.rgb = mix(main_color.rgb, main_color.rgb * k, 1.0);
+            color_add_emiss.rgb += scr * led * on * 0.6;
+        }
+    }
 
     
     

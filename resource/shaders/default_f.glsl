@@ -105,7 +105,7 @@ uniform sampler2D texOrm;
 uniform sampler2D texNormal;
 uniform int u_hasOrm;
 uniform int u_hasNormal;
-uniform int u_surfFx;                   // Added (remaster): procedural surface effect, 1 = water
+uniform int u_surfFx;                   // Added (remaster): procedural surface effect, 1 = water, 2 = display, 3 = computer bank lights
 uniform vec3 u_camWorld;                // camera position in world units
 uniform int u_skyOn;                    // 1 = the volumetric sky's uniforms are set (sky levels)
 
@@ -202,6 +202,7 @@ uniform float saberStrength;
 uniform float u_time;
 
 float saberHash(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
+float screenHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); } // Added (remaster)
 float saberNoise(float x)
 {
     float i = floor(x);
@@ -929,6 +930,41 @@ if (saberRgbEnabled != 0)
         recolorAmount
     );
 }
+
+    // Added (remaster): procedural screens (u_surfFx 2 and 3, std3D_aSurfaceFx), remaster only.
+    // Worked from the texture's own colour (sampled_color) and coordinates, so 1997 and HD
+    // textures behave the same. 2 = displays: self-lit, CRT scanlines (faded out before they'd
+    // shimmer), a slow rolling refresh band and a faint flicker, glowing into bloom.
+    // 3 = computer banks: the bright indicator lights blink, each on its own random timing.
+    float scrLines = uvp.y * 256.0;                          // two scanlines per 1997 texel row
+    float scrLineW = fwidth(scrLines);                       // (derivatives outside the branch)
+    if ((u_surfFx == 2 || u_surfFx == 3) && u_ppl != 0 && INVZ > 0.0)
+    {
+        vec3 scr = sampled_color.rgb;
+        float scrL = luminance(scr);
+        if (u_surfFx == 2)
+        {
+            float lineAA = 1.0 - smoothstep(0.25, 0.6, scrLineW);
+            float scan = mix(1.0, 0.82 + 0.18 * (0.5 + 0.5 * cos(scrLines * 6.2831853)), lineAA);
+            float roll = exp(-pow((fract(uvp.y * 0.5 - u_time * 0.11) - 0.5) * 9.0, 2.0)) * 0.16;
+            float flick = 1.0 + 0.025 * sin(u_time * 47.0) * sin(u_time * 13.0 + 1.7);
+            vec3 lit = scr * (1.15 * scan + roll) * flick;
+            main_color.rgb = mix(main_color.rgb, lit, 0.85);
+            color_add_emiss.rgb += lit * 0.2;
+        }
+        else
+        {
+            float mx = max(scr.r, max(scr.g, scr.b)), mn = min(scr.r, min(scr.g, scr.b));
+            float led = max(smoothstep(0.22, 0.4, mx - mn) * smoothstep(0.3, 0.55, mx), smoothstep(0.62, 0.85, scrL));
+            vec2 cell = floor(uvp * 48.0);                       // about one indicator per cell
+            float h = screenHash(cell);
+            float rate = 0.4 + h * 2.2;                          // blinks per second, per light
+            float on = step(0.35, screenHash(cell + floor(u_time * rate + h * 17.0) * 0.731));
+            float k = mix(1.0, mix(0.22, 1.6, on), led);
+            main_color.rgb = mix(main_color.rgb, main_color.rgb * k, 1.0);
+            color_add_emiss.rgb += scr * led * on * 0.6;
+        }
+    }
 
     // Added (remaster): the screen tint (standing in toxic gas, underwater...), stdPalEffects_ApplyTint's
     // maths (each channel x 1 + t - half the other two), set from the game's palette effects.

@@ -157,8 +157,12 @@ static GLint uniform_surfFx = -1, uniform_camWorld = -1, uniform_skyOn = -1; // 
 // Added (remaster): procedural surfaces. Materials whose name starts with one of these get the
 // effect in the world shader instead of (or on top of) their flat 1997 texture.
 // 1 = water: rolling ripples, sky and scene reflections, darker and deeper body.
+// 2 = displays: self-lit, scanlines, rolling refresh band, flicker, glow.
+// 3 = computer banks: the indicator lights blink at random.
 static const struct { const char* prefix; int fx; } std3D_aSurfaceFx[] = {
     {"00fwater", 1}, {"00fgwat", 1}, {"13fwater", 1},
+    {"09wcomp2", 2}, {"16wscrn", 2}, {"18wscrn1", 2},
+    {"00wcomp1", 3}, {"00wcomp2", 3}, {"00wcomp3", 3}, {"00wcomp4", 3}, {"09wcomp1", 3},
 };
 
 int std3D_SurfaceFxForName(const char* pName)
@@ -3665,7 +3669,7 @@ void std3D_DoTex(rdDDrawSurface* tex, rdTri* tri, int tris_left)
     gfx_TexBind(6, tex->normal_texture_id ? tex->normal_texture_id : blank_tex);
     gfx_Uniform1i(uniform_hasOrm, tex->orm_texture_id != 0);
     gfx_Uniform1i(uniform_hasNormal, tex->normal_texture_id != 0);
-    gfx_Uniform1i(uniform_surfFx, tex->surf_fx > 0 ? tex->surf_fx : 0);
+    gfx_Uniform1i(uniform_surfFx, tex->surf_fx > 0 && (jkPlayer_bScreens || tex->surf_fx == 1) ? tex->surf_fx : 0); // r_screens 0: no screen effects
     gfx_TexUnit(4);
     //if (tex->emissive_factor[0] != 0.0 || tex->emissive_factor[1] != 0.0 || tex->emissive_factor[2] != 0.0)
     //    stdPlatform_Printf("%f %f %f\n", tex->emissive_factor[0], tex->emissive_factor[1], tex->emissive_factor[2]);

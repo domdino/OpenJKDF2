@@ -890,19 +890,27 @@ int init_resources()
 #ifndef GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT
 #define GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT 0x84FF
 #endif
-void std3D_SetTrueColorFiltering(int bFilter, int bGenMips)
+// Added (remaster): the anisotropy true-colour textures get, and the device's maximum.
+static float std3D_maxAniso = -1.0f;
+static float std3D_TrueColorAniso(void)
 {
-    static float maxAniso = -1.0f;
-    if (maxAniso < 0.0f) {
+    if (std3D_maxAniso < 0.0f) {
         GLfloat v = 1.0f;
         while (glGetError() != GL_NO_ERROR) {}
         glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &v);
-        maxAniso = (glGetError() == GL_NO_ERROR && v > 1.0f) ? (v > 16.0f ? 16.0f : v) : 1.0f;
-        stdPlatform_Printf("std3D: anisotropic filtering max %.0fx\n", maxAniso);
+        std3D_maxAniso = (glGetError() == GL_NO_ERROR && v > 1.0f) ? (v > 16.0f ? 16.0f : v) : 1.0f;
+        stdPlatform_Printf("std3D: anisotropic filtering max %.0fx\n", std3D_maxAniso);
     }
     // r_anisotropy (default 8) caps it: 16x cost real time with HD textures for little gain.
-    float aniso = maxAniso;
+    float aniso = std3D_maxAniso;
     if (jkPlayer_anisotropy >= 1 && jkPlayer_anisotropy < aniso) aniso = (float)jkPlayer_anisotropy;
+    return aniso;
+}
+
+void std3D_SetTrueColorFiltering(int bFilter, int bGenMips)
+{
+    float aniso = std3D_TrueColorAniso();
+    float maxAniso = std3D_maxAniso;
 
     if (bGenMips) {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
@@ -4530,8 +4538,7 @@ int std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is_alph
     }
     //printf("Add to texture cache\n");
 
-    GLuint image_texture;
-    glGenTextures(1, &image_texture);
+    GLuint image_texture = 0;
     uint8_t* image_8bpp = (uint8_t*)vbuf->sdlSurface->pixels;
     uint16_t* image_16bpp = (uint16_t*)vbuf->sdlSurface->pixels;
     uint8_t* pal = (uint8_t*)vbuf->palette;
@@ -4540,39 +4547,23 @@ int std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is_alph
     width = vbuf->format.width;
     height = vbuf->format.height;
 
-    glBindTexture(GL_TEXTURE_2D, image_texture);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-    //glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    //glPixelStorei(GL_PACK_ALIGNMENT, 1);
-
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
-
-    if (jkPlayer_enableTextureFilter && texture->is_16bit)
-    {
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    }
-    else
-    {
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    }
+    // Added (remaster): graphics layer. Palette (8-bit) textures pick their filter from the slot's
+    // previous true-colour flag, as before (read here, before it's updated below).
+    int bPalLinear = jkPlayer_enableTextureFilter && texture->is_16bit;
 
     if (vbuf->format.format.is16bit)
     {
         texture->is_16bit = 1;
-#if 1
-        if (!is_alpha_tex)
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB8, width, height, 0,  GL_RGB, GL_UNSIGNED_SHORT_5_6_5_REV, image_8bpp);
-        else
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0,  GL_RGBA, GL_UNSIGNED_SHORT_1_5_5_5_REV, image_8bpp);
-#endif
-        std3D_SetTrueColorFiltering(jkPlayer_enableTextureFilter, 1); // Added (remaster)
+        // Added (remaster): graphics layer. Repeat, a full mip chain, filtered and anisotropic
+        // when texture filtering is on (what std3D_SetTrueColorFiltering(.., 1) did after upload).
+        gfxTexDesc td = {0};
+        td.repeat = 1;
+        td.maxLevel = 1000;
+        td.genMips = 1;
+        td.minFilter = jkPlayer_enableTextureFilter ? GFX_LINEAR_MIP_LINEAR : GFX_NEAREST;
+        td.magFilter = jkPlayer_enableTextureFilter ? GFX_LINEAR : GFX_NEAREST;
+        td.anisotropy = jkPlayer_enableTextureFilter ? std3D_TrueColorAniso() : 1.0f;
+        image_texture = gfx_TexCreate2D(width, height, is_alpha_tex ? GFX_RGBA1555_REV : GFX_RGB565_REV, &td, image_8bpp);
 
 #ifdef __NOTDEF_FORMAT_CONVERSION
         void* image_data = malloc(width*height*4);
@@ -4676,7 +4667,8 @@ int std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is_alph
         texture->pDataDepthConverted = image_data;
 #endif
         texture->is_16bit = 0;
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, width, height, 0, GL_RED, GL_UNSIGNED_BYTE, image_8bpp);
+        gfxTexDesc td = {bPalLinear ? GFX_LINEAR : GFX_NEAREST, bPalLinear ? GFX_LINEAR : GFX_NEAREST, 1, -1, 0}; // Added (remaster)
+        image_texture = gfx_TexCreate2D(width, height, GFX_R8, &td, image_8bpp);
 
         texture->pDataDepthConverted = NULL;
     }

@@ -18,6 +18,8 @@
 static rdVector3 sithCamera_trans = {0.0, 0.3, 0.0};
 static rdVector3 sithCamera_trans2 = {0.0, 0.2, 0.0};
 static rdVector3 sithCamera_trans3 = {0.0, 1.0, 1.0};
+int sithCamera_bCaptureOffset = 0; // Added (remaster): OPENJKDF2_CAPTURE_CAMOFF
+rdVector3 sithCamera_captureOffset = {0.0, 0.0, 0.0};
 static int sithCamera_camIdxToGlobalIdx[2] = {0,1};
 
 int sithCamera_Startup()
@@ -362,8 +364,17 @@ void sithCamera_Update(SithCamera *pCamera)
             }
 
             rdMatrix_PreTranslate34(&out, &sithCamera_trans);
+            if (sithCamera_bCaptureOffset) {
+                // Added (remaster, captures only): camera at an offset in the focus thing's frame,
+                // looking back at it (to see what Kyle holds from the side or front).
+                rdMatrix_PreTranslate34(&pCamera->orient, &sithCamera_captureOffset);
+                rdVector3 target = focusThing->position;
+                target.z += sithCamera_captureOffset.z * 0.25f;
+                rdMatrix_LookAt(&pCamera->orient, &pCamera->orient.scale, &target, 0.0);
+            } else {
             rdMatrix_PreTranslate34(&pCamera->orient, &pCamera->offset);
             rdMatrix_LookAt(&pCamera->orient, &pCamera->orient.scale, &out.scale, 0.0);
+            }
             pCamera->sector = sithCamera_SearchSectorInRadius(0, pCamera->sector, &v84, &pCamera->orient.scale, 0.02, RAYCAST_2000 | RAYCAST_200);
             break;
         case 32:

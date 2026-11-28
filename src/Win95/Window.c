@@ -1561,6 +1561,19 @@ static void Window_DevCaptureTick(void)
             // OPENJKDF2_CAPTURE_CAMERA=N: cycle the camera N times (1 = third person, to see Kyle).
             const char* pCam = getenv("OPENJKDF2_CAPTURE_CAMERA");
             for (int c = pCam ? atoi(pCam) : 0; c > 0; c--) sithCamera_CycleCamera();
+            // OPENJKDF2_CAPTURE_CAMOFF="x y z": with CAPTURE_CAMERA=1, put the camera there in Kyle's
+            // frame (x right, y forward, z up) looking back at him, e.g. "0.25 0.3 0.05" for a
+            // front-right view of the gun in his hand.
+            const char* pCamOff = getenv("OPENJKDF2_CAPTURE_CAMOFF");
+            if (pCamOff && pCamOff[0]) {
+                extern int sithCamera_bCaptureOffset;
+                extern rdVector3 sithCamera_captureOffset;
+                float ox = 0, oy = 0, oz = 0;
+                if (sscanf(pCamOff, "%f %f %f", &ox, &oy, &oz) == 3) {
+                    sithCamera_captureOffset.x = ox; sithCamera_captureOffset.y = oy; sithCamera_captureOffset.z = oz;
+                    sithCamera_bCaptureOffset = 1;
+                }
+            }
             // OPENJKDF2_CAPTURE_KEY=kyrun0.key: play that animation on the player as timing starts
             // (shoot it mid-move with a short CAPTURE_FRAMES), e.g. to check skinned models bend right.
             const char* pKey = getenv("OPENJKDF2_CAPTURE_KEY");

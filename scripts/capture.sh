@@ -20,6 +20,8 @@
 #      CAPTURE_VIDEO (e.g. 'video\\01-02a.smk': shoot that cutscene CAPTURE_DELAY s in),
 #      CAPTURE_HDVIDEO (folder of HD cutscene replacements, default hd/video),
 #      CAPTURE_CAMERA (1 = third-person camera, to see Kyle),
+#      CAPTURE_CAMOFF ("x y z", with CAPTURE_CAMERA=1: camera there in Kyle's frame looking at him,
+#      x right, y forward, z up, e.g. "0.25 0.3 0.05" to see the gun in his hand),
 #      CAPTURE_KEY (e.g. kyrun0.key: play that animation on the player as timing starts),
 #      CAPTURE_CMDS (cheats/console commands, ';'-separated, e.g. red5), CAPTURE_WEAPON (10 = saber),
 #      CAPTURE_SEQ=1 (save every timed frame and make NAME.mp4; use r_fpslimit=60 for real-time speed),
@@ -96,6 +98,7 @@ OPENJKDF2_CAPTURE_DELAY="${CAPTURE_DELAY:-8}" \
 OPENJKDF2_CAPTURE_FRAMES="${CAPTURE_FRAMES:-600}" \
 OPENJKDF2_CAPTURE_VIDEO="${CAPTURE_VIDEO:-}" \
 OPENJKDF2_CAPTURE_CAMERA="${CAPTURE_CAMERA:-0}" \
+OPENJKDF2_CAPTURE_CAMOFF="${CAPTURE_CAMOFF:-}" \
 OPENJKDF2_CAPTURE_KEY="${CAPTURE_KEY:-}" \
 OPENJKDF2_CAPTURE_CMDS="${CAPTURE_CMDS:-}" \
 OPENJKDF2_CAPTURE_WEAPON="${CAPTURE_WEAPON:-}" \

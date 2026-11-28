@@ -16,7 +16,7 @@ if [ "$1" = "--remove" ]; then
         rm -f "$DATA/3do/$n.3do" "$DATA/3do/$n.skn"
         for m in "$d"mat/*.mat; do [ -f "$m" ] && rm -f "$DATA/3do/mat/$(basename "$m")"; done
     done
-    for w in hd/models_ja/weapons/*.3do hd/models_ja/saber/*.3do hd/models_ja/fp/*.3do hd/models_ja/fp/*.skn hd/models_ja/fp_jke/*.3do; do [ -f "$w" ] && rm -f "$DATA/3do/$(basename "$w")"; done
+    for w in hd/models_ja/weapons/*.3do hd/models_ja/saber/*.3do hd/models_ja/fp/*.3do hd/models_ja/fp/*.skn hd/models_ja/fp_jke/*.3do hd/models_ja/tp_jke/*.3do; do [ -f "$w" ] && rm -f "$DATA/3do/$(basename "$w")"; done
     echo "removed converted models from $DATA/3do"
     exit 0
 fi
@@ -25,7 +25,7 @@ mkdir -p "$DATA/3do/mat"
 # HD textures for the characters live in the HD pack folder; make sure the data folder sees it.
 [ -e "$DATA/jkgm" ] || ln -s "$PWD/hd/jkgm" "$DATA/jkgm"
 names="$*"
-[ -n "$names" ] || names=$(ls hd/models_ja | grep -v '^weapons$\|^fp$\|^fp_jke$\|^saber$')
+[ -n "$names" ] || names=$(ls hd/models_ja | grep -v '^weapons$\|^fp$\|^fp_jke$\|^tp_jke$\|^saber$')
 count=0
 for n in $names; do
     d="hd/models_ja/$n"
@@ -57,3 +57,8 @@ case " $names " in *" fp_jke "*)
     if [ -f hd/models_ja/fp_jke/bryv.3do ]; then cp hd/models_ja/fp_jke/*.3do hd/models_ja/fp_jke/*.skn "$DATA/3do/"; cp hd/models_ja/fp_jke/mat/*.mat "$DATA/3do/mat/"; echo "installed JK Enhanced first-person weapons"; fi;;
 esac
 echo "installed $count model(s) into $DATA/3do"
+# Third-person and pickup weapons from JK Enhanced (tools/jke_tp_weapons.py), over the
+# handless 1997 guns above: scripts/install_cast.sh tp_jke
+case " $names " in *" tp_jke "*)
+    if [ -f hd/models_ja/tp_jke/bryg.3do ]; then cp hd/models_ja/tp_jke/*.3do "$DATA/3do/"; cp hd/models_ja/tp_jke/mat/*.mat "$DATA/3do/mat/"; echo "installed JK Enhanced third-person and pickup weapons"; fi;;
+esac

@@ -227,6 +227,9 @@ static int std3D_skinNum = 0;               // world surfaces in the tables belo
 static uint32_t* std3D_skinFirst = NULL;    // per world surface: first skin vertex
 static uint32_t* std3D_skinCount = NULL;    // per world surface: skin vertices (0 = none)
 static int* std3D_skinVisIdx = NULL;        // per world surface: its place in this draw + 1
+static GLuint std3D_waterVbo = 0;           // Added (remaster): water meshes (<level>.jklw): x y z u v
+static uint32_t* std3D_waterFirst = NULL;
+static uint32_t* std3D_waterCount = NULL;
 static GLuint std3D_rockVbo = 0;            // crease rubble (<level>.jklr): x y z u v r g b
 static uint32_t* std3D_rockFirst = NULL;
 static uint32_t* std3D_rockCount = NULL;
@@ -1351,6 +1354,11 @@ static void std3D_SkinFree(void)
     free(std3D_rockFirst);
     free(std3D_rockCount);
     std3D_rockFirst = std3D_rockCount = NULL;
+    if (std3D_waterVbo) glDeleteBuffers(1, &std3D_waterVbo);
+    std3D_waterVbo = 0;
+    free(std3D_waterFirst);
+    free(std3D_waterCount);
+    std3D_waterFirst = std3D_waterCount = NULL;
 }
 
 // Read a skin-style sidecar (header, then per surface: surface, triangles, 3 x nf floats per
@@ -1419,12 +1427,16 @@ static void std3D_SkinLoad(SithWorld* w)
     for (i = 0; i < 63 && w->map_jkl_fname[i] && w->map_jkl_fname[i] != '.'; i++)
         name[i] = (char)tolower((unsigned char)w->map_jkl_fname[i]);
     name[i] = 0;
-    if (!std3D_SkinReadFile(w, name, "jkls", "JKLS", 1, 5, &std3D_skinVbo, &std3D_skinFirst, &std3D_skinCount))
+    if (std3D_SkinReadFile(w, name, "jkls", "JKLS", 1, 5, &std3D_skinVbo, &std3D_skinFirst, &std3D_skinCount))
+        // Rubble along the creases, drawn with the wall it lies against (light baked per corner).
+        std3D_SkinReadFile(w, name, "jklr", "JKLR", 2, 11, &std3D_rockVbo, &std3D_rockFirst, &std3D_rockCount);
+    // Added (remaster): fine water meshes (tools/lightbake/water_mesh.py), lifted by the swell
+    // in the vertex shader. Drawn the same way as the skin, in place of the flat water faces.
+    std3D_SkinReadFile(w, name, "jklw", "JKLW", 1, 5, &std3D_waterVbo, &std3D_waterFirst, &std3D_waterCount);
+    if (!std3D_skinVbo && !std3D_waterVbo)
         return;
     std3D_skinVisIdx = (int*)calloc(w->numSurfaces, sizeof(int));
     std3D_skinNum = std3D_skinVisIdx ? w->numSurfaces : 0;
-    // Rubble along the creases, drawn with the wall it lies against (light baked per corner).
-    std3D_SkinReadFile(w, name, "jklr", "JKLR", 2, 11, &std3D_rockVbo, &std3D_rockFirst, &std3D_rockCount);
 }
 
 void std3D_DoTex(rdDDrawSurface* tex, rdTri* tri, int tris_left);
@@ -1433,7 +1445,7 @@ void std3D_DoTex(rdDDrawSurface* tex, rdTri* tri, int tris_left);
 // faces themselves are left out of the list's draw).
 static int std3D_SkinActive(void)
 {
-    return std3D_skinVbo && jkPlayer_bTerrainSkin && uniform_worldSpace >= 0 && rdCamera_g_pCurCamera
+    return ((std3D_skinVbo && jkPlayer_bTerrainSkin) || std3D_waterVbo) && std3D_skinNum && uniform_worldSpace >= 0 && rdCamera_g_pCurCamera
            && rdCamera_g_pCurCamera->pClipFrustum && !jkGuiBuildMulti_bRendering;
 }
 
@@ -1441,8 +1453,10 @@ static int std3D_SkinActive(void)
 static int std3D_SkinSurface(const D3DVERTEX* vertexes, const rdTri* tri)
 {
     int s = (int)(vertexes[tri->v1].ny + 0.5f) - 1;
-    if (s < 0 || s >= std3D_skinNum || !std3D_skinCount[s] || (tri->flags & 0x600)) return -1;
-    return s;
+    if (s < 0 || s >= std3D_skinNum || (tri->flags & 0x600)) return -1;
+    if (std3D_skinCount && jkPlayer_bTerrainSkin && std3D_skinCount[s]) return s;
+    if (std3D_waterCount && std3D_waterCount[s]) return s;   // Added (remaster): water mesh
+    return -1;
 }
 
 static void std3D_SkinDraw(D3DVERTEX* vertexes, rdTri* tris, int numTris)
@@ -1490,28 +1504,36 @@ static void std3D_SkinDraw(D3DVERTEX* vertexes, rdTri* tris, int numTris)
     glUniform3fv(uniform_skyWY, 1, &std3D_skyWorldAxes[3]);
     glUniform3fv(uniform_skyWZ, 1, &std3D_skyWorldAxes[6]);
 
-    glBindBuffer(GL_ARRAY_BUFFER, std3D_skinVbo);
-    glVertexAttribPointer(attribute_coord3d, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (GLvoid*)0);
-    glVertexAttribPointer(attribute_v_uv, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (GLvoid*)(3 * sizeof(float)));
     glDisableVertexAttribArray(attribute_v_color);
     glDisableVertexAttribArray(attribute_v_light);
     if (attribute_v_invz >= 0) { glDisableVertexAttribArray(attribute_v_invz); glVertexAttrib1f(attribute_v_invz, 0.0f); }
     if (attribute_v_glow >= 0) { glDisableVertexAttribArray(attribute_v_glow); glVertexAttrib1f(attribute_v_glow, 0.0f); }
     if (attribute_v_lmSurf >= 0) glDisableVertexAttribArray(attribute_v_lmSurf);
 
-    for (int k = 0; k < numVis; k++) {
-        std3D_SkinVisRec* r = &std3D_skinVis[k];
-        float inv = r->n ? 1.0f / r->n : 1.0f;
-        std3D_DoTex(r->tri.texture, &r->tri, 1);
-        glVertexAttrib4f(attribute_v_color, r->col[0] * inv, r->col[1] * inv, r->col[2] * inv, r->col[3] * inv);
-        glVertexAttrib1f(attribute_v_light, r->light * inv);
-        if (attribute_v_lmSurf >= 0) glVertexAttrib1f(attribute_v_lmSurf, (float)(r->surf + 1));
-        glDrawArrays(GL_TRIANGLES, (GLint)std3D_skinFirst[r->surf], (GLsizei)std3D_skinCount[r->surf]);
+    // Pass 0: terrain skin; pass 1: water meshes (same vertex layout, own buffer).
+    for (int pass = 0; pass < 2; pass++) {
+        GLuint vbo = pass ? std3D_waterVbo : std3D_skinVbo;
+        uint32_t* first = pass ? std3D_waterFirst : std3D_skinFirst;
+        uint32_t* count = pass ? std3D_waterCount : std3D_skinCount;
+        if (!vbo || (!pass && !jkPlayer_bTerrainSkin)) continue;
+        glBindBuffer(GL_ARRAY_BUFFER, vbo);
+        glVertexAttribPointer(attribute_coord3d, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (GLvoid*)0);
+        glVertexAttribPointer(attribute_v_uv, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (GLvoid*)(3 * sizeof(float)));
+        for (int k = 0; k < numVis; k++) {
+            std3D_SkinVisRec* r = &std3D_skinVis[k];
+            if (!count[r->surf]) continue;
+            float inv = r->n ? 1.0f / r->n : 1.0f;
+            std3D_DoTex(r->tri.texture, &r->tri, 1);
+            glVertexAttrib4f(attribute_v_color, r->col[0] * inv, r->col[1] * inv, r->col[2] * inv, r->col[3] * inv);
+            glVertexAttrib1f(attribute_v_light, r->light * inv);
+            if (attribute_v_lmSurf >= 0) glVertexAttrib1f(attribute_v_lmSurf, (float)(r->surf + 1));
+            glDrawArrays(GL_TRIANGLES, (GLint)first[r->surf], (GLsizei)count[r->surf]);
+        }
     }
 
     // Rubble: its own baked light per corner (u_worldSpace 2), no light-map lookup, and a smooth
     // normal per corner carried in the depth, glow and light-map slots (unused by rocks).
-    if (std3D_rockVbo && attribute_v_invz >= 0 && attribute_v_glow >= 0 && attribute_v_lmSurf >= 0) {
+    if (std3D_rockVbo && jkPlayer_bTerrainSkin && attribute_v_invz >= 0 && attribute_v_glow >= 0 && attribute_v_lmSurf >= 0) {
         const GLsizei st = 11 * sizeof(float);
         glUniform1i(uniform_worldSpace, 2);
         glBindBuffer(GL_ARRAY_BUFFER, std3D_rockVbo);
@@ -1527,7 +1549,7 @@ static void std3D_SkinDraw(D3DVERTEX* vertexes, rdTri* tris, int numTris)
         glEnableVertexAttribArray(attribute_v_lmSurf);
         for (int k = 0; k < numVis; k++) {
             std3D_SkinVisRec* r = &std3D_skinVis[k];
-            if (!std3D_rockCount[r->surf]) continue;
+            if (!std3D_rockCount[r->surf] || !std3D_skinCount || !std3D_skinCount[r->surf]) continue;
             float inv = r->n ? 1.0f / r->n : 1.0f;
             std3D_DoTex(r->tri.texture, &r->tri, 1);
             glVertexAttrib1f(attribute_v_light, r->light * inv);

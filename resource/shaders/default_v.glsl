@@ -17,6 +17,8 @@ uniform vec3 u_skyWY;
 uniform vec3 u_skyWZ;
 uniform vec4 u_pplProj;      // half screen width, half screen height, focal length
 uniform vec4 u_pplScreen;    // canvas width, height (pixels the projection works in)
+uniform int u_surfFx;        // Added (remaster): procedural surface, 1 = water (lifted by the swell)
+uniform float u_time;
 out vec4 f_color;
 out float f_light;
 out vec2 f_uv;
@@ -26,10 +28,33 @@ flat out float f_lmSurf;
 out vec3 f_rockN; // Added (remaster): crease rubble's smooth normal, camera space
 out float f_glow;
 
+// Added (remaster): procedural water's swell, the long waves that lift the water mesh (vertex
+// shader) and tilt its normals (fragment shader); the two copies must match. p in world units
+// (1 unit is about 10 m). x = direction (degrees), y = wavelength, z = height.
+const vec3 SWELL[3] = vec3[3](vec3(30.0, 0.6, 0.006), vec3(-50.0, 0.38, 0.004), vec3(110.0, 0.23, 0.0025));
+float waterSwell(vec2 p, float t, out vec2 slope)
+{
+    float h = 0.0;
+    slope = vec2(0.0);
+    for (int i = 0; i < 3; i++)
+    {
+        float a = radians(SWELL[i].x);
+        vec2 d = vec2(cos(a), sin(a));
+        float k = 6.2831853 / SWELL[i].y;
+        float ph = dot(d, p) * k - t * sqrt(0.98 * k) * 0.7 + float(i) * 2.3;
+        h += SWELL[i].z * sin(ph);
+        slope += d * (SWELL[i].z * k * cos(ph));
+    }
+    return h;
+}
+
 void main(void)
 {
     if (u_worldSpace != 0) {
-        vec3 d = coord3d - u_skinCam;
+        vec3 wp = coord3d;
+        // Water meshes carry how far each corner is from the bank in u (0 at the edge, 1 in open water).
+        if (u_worldSpace == 1 && u_surfFx == 1) { vec2 sl; wp.z += waterSwell(wp.xy, u_time, sl) * v_uv.x; }
+        vec3 d = wp - u_skinCam;
         vec3 c = d.x * u_skyWX + d.y * u_skyWY + d.z * u_skyWZ;   // x right, y depth, z up
         // Clip space, written so it stays linear in the camera-space point (GL clips the
         // triangles that cross the near plane): x and y are the engine's pixel projection

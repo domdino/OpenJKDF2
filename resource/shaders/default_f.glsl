@@ -551,6 +551,26 @@ bool lm_sample(vec3 P, out vec3 light)
     return true;
 }
 
+// Added (remaster): procedural water's swell, the long waves that lift the water mesh (vertex
+// shader) and tilt its normals (fragment shader); the two copies must match. p in world units
+// (1 unit is about 10 m). x = direction (degrees), y = wavelength, z = height.
+const vec3 SWELL[3] = vec3[3](vec3(30.0, 0.6, 0.006), vec3(-50.0, 0.38, 0.004), vec3(110.0, 0.23, 0.0025));
+float waterSwell(vec2 p, float t, out vec2 slope)
+{
+    float h = 0.0;
+    slope = vec2(0.0);
+    for (int i = 0; i < 3; i++)
+    {
+        float a = radians(SWELL[i].x);
+        vec2 d = vec2(cos(a), sin(a));
+        float k = 6.2831853 / SWELL[i].y;
+        float ph = dot(d, p) * k - t * sqrt(0.98 * k) * 0.7 + float(i) * 2.3;
+        h += SWELL[i].z * sin(ph);
+        slope += d * (SWELL[i].z * k * cos(ph));
+    }
+    return h;
+}
+
 // Added (remaster): procedural water. Ripple slopes in world space from a few travelling
 // waves, a longer swell down to short chop, each fading out before it gets finer than a pixel
 // (no shimmer in the distance). p in world units (1 unit is about 10 m), pix = a pixel's size.
@@ -560,8 +580,8 @@ vec2 waterSlope(vec2 p, float t, float pix)
     p += 0.015 * vec2(sin(p.y * 23.0 + t * 0.35), cos(p.x * 19.0 - t * 0.3));
     // x = direction (degrees), y = wavelength (units), z = slope
     const vec3 W[7] = vec3[7](vec3(20.0, 0.31, 0.045), vec3(75.0, 0.19, 0.05), vec3(-40.0, 0.11, 0.055),
-                              vec3(140.0, 0.067, 0.055), vec3(-110.0, 0.041, 0.05), vec3(5.0, 0.027, 0.045),
-                              vec3(95.0, 0.017, 0.035));
+                              vec3(140.0, 0.067, 0.045), vec3(-110.0, 0.041, 0.032), vec3(5.0, 0.027, 0.022),
+                              vec3(95.0, 0.017, 0.014));
     vec2 g = vec2(0.0);
     for (int i = 0; i < 7; i++)
     {
@@ -604,7 +624,7 @@ void main(void)
     // material, normals), and fades out with distance. displacement_factor = depth in UV units.
     vec2 uvp = f_uv;
     vec2 duvx = dFdx(f_uv), duvy = dFdy(f_uv);
-    if (displacement_factor > 0.0 && u_ppl != 0 && INVZ > 0.0)
+    if (displacement_factor > 0.0 && u_ppl != 0 && INVZ > 0.0 && u_surfFx != 1) // not on water
     {
         vec3 dp1 = dFdx(ppl_P), dp2 = dFdy(ppl_P);
         vec3 dp2perp = cross(dp2, ppl_N), dp1perp = cross(ppl_N, dp1);
@@ -666,7 +686,10 @@ void main(void)
         float upness = dot(ppl_N, u_pplUpCam);
         if (upness > 0.6)
         {
-            vec2 g = waterSlope(wpos.xy, u_time, wpix) * smoothstep(0.6, 0.9, upness);
+            vec2 sw;
+            waterSwell(wpos.xy, u_time, sw);
+            if (u_worldSpace == 1) sw *= f_uv.x;   // the mesh's calm-near-the-bank weight
+            vec2 g = (waterSlope(wpos.xy, u_time, wpix) + sw) * smoothstep(0.6, 0.9, upness);
             vec3 nw = normalize(vec3(-g, 1.0));
             ppl_N = normalize(nw.x * u_skyWX + nw.y * u_skyWY + nw.z * u_skyWZ);
         }
@@ -750,12 +773,12 @@ void main(void)
     }
 #endif
 
-    // Added (remaster): water's body colour comes from a heavily blurred version of its 1997
-    // texture (the printed foam pattern would fight the real ripples), with a hint of the detail.
+    // Added (remaster): water's body colour is its 1997 texture's average colour; the printed
+    // foam pattern would fight the real ripples and swell.
     if (isWater && (tex_mode == TEX_MODE_16BPP || tex_mode == TEX_MODE_BILINEAR_16BPP))
     {
-        vec3 body = texture(tex, adj_texcoords, 5.0).bgr;
-        sampled_color.rgb = mix(body, sampled_color.rgb, 0.18);
+        // Only the 1997 texture's average colour survives (its lowest mip), as the water's body.
+        sampled_color.rgb = texture(tex, adj_texcoords, 12.0).bgr;
     }
 
     vec4 albedoFactor_copy = albedoFactor;

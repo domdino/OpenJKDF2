@@ -87,7 +87,8 @@ That breaks down into concrete engine work:
 - [ ] Upscale and hand-finish key textures (hangar, Nar Shaddaa, Kyle)
 - [x] Procedural water: 3D swell on a fine mesh, ripples, sky and scene reflections, open vs covered (every level with water)
 - [x] MetalFX upscaling (Apple's upscaler) on top of the OpenGL renderer: +43 % on a 7680x3240 ultrawide, +92 % at laptop size with the full remaster look ([plan](../docs/metal-plan.md))
-- [ ] Native Metal renderer (tile memory, temporal MetalFX)
+- [x] Native Metal renderer: the whole remaster on Metal, MetalFX native (59.6 fps vs OpenGL's 53.4 on a 7680x3240 ultrawide); the launcher opens it ([design](../docs/metal-stage3-design.md))
+- [ ] Metal tuning: effects in tile memory, temporal MetalFX
 - [ ] Procedural grass blades, computer screens, rain ([plan](../docs/stage3-grass-plan.md))
 
 ### Stage 4 checklist

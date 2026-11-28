@@ -1009,6 +1009,7 @@ int jkgm_std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is
         std3D_aLoadedTextures[std3D_loadedTexturesAmt++] = image_texture;
 
         texture->is_16bit = 1;
+        texture->surf_fx = -1; // Added (remaster): looked up by name on first use
         texture->texture_loaded = 1;
 
         glBindTexture(GL_TEXTURE_2D, worldpal_texture);

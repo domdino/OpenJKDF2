@@ -151,6 +151,27 @@ static GLint uniform_pplAtten = -1, uniform_pplProj = -1, uniform_pplScreen = -1
 static GLint uniform_pplNumGlow = -1, uniform_pplGlowPos = -1, uniform_pplGlowCol = -1;
 static GLint uniform_ssrWrite = -1, uniform_pplUpCam = -1;
 static GLint uniform_texOrm = -1, uniform_texNormal = -1, uniform_hasOrm = -1, uniform_hasNormal = -1; // Added (remaster)
+static GLint uniform_surfFx = -1, uniform_camWorld = -1, uniform_skyOn = -1; // Added (remaster): procedural surfaces
+
+// Added (remaster): procedural surfaces. Materials whose name starts with one of these get the
+// effect in the world shader instead of (or on top of) their flat 1997 texture.
+// 1 = water: rolling ripples, sky and scene reflections, darker and deeper body.
+static const struct { const char* prefix; int fx; } std3D_aSurfaceFx[] = {
+    {"00fwater", 1}, {"00fgwat", 1}, {"13fwater", 1},
+};
+
+int std3D_SurfaceFxForName(const char* pName)
+{
+    if (!pName) return 0;
+    const char* base = pName;
+    for (const char* c = pName; *c; c++) if (*c == '/' || *c == '\\') base = c + 1;
+    for (size_t i = 0; i < sizeof(std3D_aSurfaceFx) / sizeof(std3D_aSurfaceFx[0]); i++) {
+        const char* a = base; const char* b = std3D_aSurfaceFx[i].prefix;
+        while (*b && *a && tolower((unsigned char)*a) == *b) { a++; b++; }
+        if (!*b) return std3D_aSurfaceFx[i].fx;
+    }
+    return 0;
+}
 static GLint std3D_ssrUniformTexMat = -1;
 // Added (remaster): screen-space reflection pass, and the projection values it needs from
 // the last world draw of the frame.
@@ -773,6 +794,9 @@ int init_resources()
     uniform_texOrm = std3D_tryFindUniform(programDefault, "texOrm");
     uniform_texNormal = std3D_tryFindUniform(programDefault, "texNormal");
     uniform_hasOrm = std3D_tryFindUniform(programDefault, "u_hasOrm");
+    uniform_surfFx = std3D_tryFindUniform(programDefault, "u_surfFx");
+    uniform_camWorld = std3D_tryFindUniform(programDefault, "u_camWorld");
+    uniform_skyOn = std3D_tryFindUniform(programDefault, "u_skyOn");
     uniform_hasNormal = std3D_tryFindUniform(programDefault, "u_hasNormal");
     uniform_mvp = std3D_tryFindUniform(programDefault, "mvp");
     uniform_tex = std3D_tryFindUniform(programDefault, "tex");
@@ -3907,6 +3931,7 @@ void std3D_DoTex(rdDDrawSurface* tex, rdTri* tri, int tris_left)
     glBindTexture(GL_TEXTURE_2D, tex->normal_texture_id ? tex->normal_texture_id : blank_tex);
     glUniform1i(uniform_hasOrm, tex->orm_texture_id != 0);
     glUniform1i(uniform_hasNormal, tex->normal_texture_id != 0);
+    glUniform1i(uniform_surfFx, tex->surf_fx > 0 ? tex->surf_fx : 0);
     glActiveTexture(GL_TEXTURE0 + 4);
     //if (tex->emissive_factor[0] != 0.0 || tex->emissive_factor[1] != 0.0 || tex->emissive_factor[2] != 0.0)
     //    stdPlatform_Printf("%f %f %f\n", tex->emissive_factor[0], tex->emissive_factor[1], tex->emissive_factor[2]);
@@ -4139,6 +4164,8 @@ void std3D_DrawRenderList()
                 glUniform3fv(uniform_skyWX, 1, &std3D_skyWorldAxes[0]);
                 glUniform3fv(uniform_skyWY, 1, &std3D_skyWorldAxes[3]);
                 glUniform3fv(uniform_skyWZ, 1, &std3D_skyWorldAxes[6]);
+                glUniform3f(uniform_camWorld, rdCamera_g_camMatrix.scale.x, rdCamera_g_camMatrix.scale.y, rdCamera_g_camMatrix.scale.z);
+                glUniform1i(uniform_skyOn, 0);
 
                 // Added (remaster): baked light maps.
                 int bLm = std3D_LightmapUpdate();
@@ -4177,6 +4204,7 @@ void std3D_DrawRenderList()
                     glActiveTexture(GL_TEXTURE0 + 7);
                     glBindTexture(GL_TEXTURE_2D, std3D_skyPano.tex);
                     glActiveTexture(GL_TEXTURE0);
+                    glUniform1i(uniform_skyOn, 1);
                 }
             }
             glUniform1f(uniform_pplWetness, jkPlayer_wetness);
@@ -4762,6 +4790,7 @@ int std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is_alph
     texture->displacement_texture_id = 0;
     texture->orm_texture_id = 0;
     texture->normal_texture_id = 0;
+    texture->surf_fx = -1; // looked up by name on first use (rdMaterial_AddToTextureCache)
     texture->texture_loaded = 1;
     texture->emissive_factor[0] = 0.0;
     texture->emissive_factor[1] = 0.0;

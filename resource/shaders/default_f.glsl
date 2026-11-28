@@ -105,6 +105,9 @@ uniform sampler2D texOrm;
 uniform sampler2D texNormal;
 uniform int u_hasOrm;
 uniform int u_hasNormal;
+uniform int u_surfFx;                   // Added (remaster): procedural surface effect, 1 = water
+uniform vec3 u_camWorld;                // camera position in world units
+uniform int u_skyOn;                    // 1 = the volumetric sky's uniforms are set (sky levels)
 
 vec2 ssr_octEncode(vec3 n)
 {
@@ -279,13 +282,9 @@ float skyHash(vec3 p)
     return fract((p.x + p.y) * p.z);
 }
 
-void skyMain()
+// Added (remaster): the volumetric sky's colour in a world direction (also reflected by water).
+vec3 skyColor(vec3 dw)
 {
-    vec2 c = vec2(gl_FragCoord.x * (u_pplScreen.x / u_pplScreen.z),
-                  (u_pplScreen.w - gl_FragCoord.y) * (u_pplScreen.y / u_pplScreen.w));
-    vec3 dc = normalize(vec3((c.x - u_pplProj.x) / u_pplProj.z, 1.0, (u_pplProj.y - c.y) / u_pplProj.z));
-    vec3 dw = normalize(vec3(dot(dc, u_skyWX), dot(dc, u_skyWY), dot(dc, u_skyWZ)));
-
     // Clear sky behind the clouds.
     float up = clamp(dw.z, 0.0, 1.0);
     vec3 bg = mix(u_skyHorizon.rgb, u_skyZenith.rgb, pow(up, 0.45));
@@ -324,6 +323,17 @@ void skyMain()
     // Below the horizon: the murk the deck sits on.
     float below = smoothstep(0.0, 1.0, clamp(-dw.z / 0.1, 0.0, 1.0));
     col = mix(col, u_skyBelowExp.rgb * u_skyBelowExp.w, below);
+    return col;
+}
+
+void skyMain()
+{
+    vec2 c = vec2(gl_FragCoord.x * (u_pplScreen.x / u_pplScreen.z),
+                  (u_pplScreen.w - gl_FragCoord.y) * (u_pplScreen.y / u_pplScreen.w));
+    vec3 dc = normalize(vec3((c.x - u_pplProj.x) / u_pplProj.z, 1.0, (u_pplProj.y - c.y) / u_pplProj.z));
+    vec3 dw = normalize(vec3(dot(dc, u_skyWX), dot(dc, u_skyWY), dot(dc, u_skyWZ)));
+
+    vec3 col = skyColor(dw);
 
     float bright = max(max(col.r, col.g), col.b);
     // Glow: the whole sky feeds bloom a little, so it wraps softly over the edges of
@@ -541,6 +551,30 @@ bool lm_sample(vec3 P, out vec3 light)
     return true;
 }
 
+// Added (remaster): procedural water. Ripple slopes in world space from a few travelling
+// waves, a longer swell down to short chop, each fading out before it gets finer than a pixel
+// (no shimmer in the distance). p in world units (1 unit is about 10 m), pix = a pixel's size.
+vec2 waterSlope(vec2 p, float t, float pix)
+{
+    // Wobble the coordinates a little so the sum of sines doesn't read as a regular grid.
+    p += 0.015 * vec2(sin(p.y * 23.0 + t * 0.35), cos(p.x * 19.0 - t * 0.3));
+    // x = direction (degrees), y = wavelength (units), z = slope
+    const vec3 W[7] = vec3[7](vec3(20.0, 0.31, 0.045), vec3(75.0, 0.19, 0.05), vec3(-40.0, 0.11, 0.055),
+                              vec3(140.0, 0.067, 0.055), vec3(-110.0, 0.041, 0.05), vec3(5.0, 0.027, 0.045),
+                              vec3(95.0, 0.017, 0.035));
+    vec2 g = vec2(0.0);
+    for (int i = 0; i < 7; i++)
+    {
+        float a = radians(W[i].x);
+        vec2 d = vec2(cos(a), sin(a));
+        float k = 6.2831853 / W[i].y;
+        float w = sqrt(0.98 * k) * 0.8;   // deep-water waves (g = 0.98 units/s^2), a touch slower
+        float fade = 1.0 - smoothstep(0.2, 0.5, pix / W[i].y);
+        g += d * (W[i].z * fade * cos(dot(d, p) * k - t * w + float(i) * 1.7));
+    }
+    return g;
+}
+
 void main(void)
 {
     if (saberBlade != 0) { saberBladeMain(); return; } // Added (remaster)
@@ -559,6 +593,10 @@ void main(void)
     vec3 ppl_spec = vec3(0.0);
     if (u_worldSpace == 2 && dot(f_rockN, f_rockN) > 1e-8) ppl_N = normalize(f_rockN); // rubble: smooth, not faceted
     if (dot(ppl_N, -ppl_P) < 0.0) ppl_N = -ppl_N;
+    // Added (remaster): world position and a pixel's size there (procedural surfaces). Out here
+    // because derivatives must be taken outside branches.
+    vec3 wpos = u_camWorld + vec3(dot(ppl_P, u_skyWX), dot(ppl_P, u_skyWY), dot(ppl_P, u_skyWZ));
+    float wpix = max(length(dFdx(wpos)), length(dFdy(wpos)));
 
     // Added (remaster): parallax occlusion from the HD pack's height map (displacement_map:
     // white = high, Texture God's 16-bit heights), stepped through in a tangent frame built from
@@ -618,6 +656,23 @@ void main(void)
         vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
         float invmax = inversesqrt(max(dot(T, T), dot(B, B)) + 1e-12);
         ppl_N = normalize(mat3(T * invmax, B * invmax, ppl_N) * tn);
+    }
+
+    // Added (remaster): water. Its own rippling normal (on near-level faces), smooth and
+    // non-metal, so per-pixel highlights and screen-space reflections both pick it up.
+    bool isWater = u_surfFx == 1 && u_ppl != 0 && INVZ > 0.0;
+    if (isWater)
+    {
+        float upness = dot(ppl_N, u_pplUpCam);
+        if (upness > 0.6)
+        {
+            vec2 g = waterSlope(wpos.xy, u_time, wpix) * smoothstep(0.6, 0.9, upness);
+            vec3 nw = normalize(vec3(-g, 1.0));
+            ppl_N = normalize(nw.x * u_skyWX + nw.y * u_skyWY + nw.z * u_skyWZ);
+        }
+        mat_rough = 0.04;
+        mat_metal = 0.0;
+        mat_ao = 1.0;
     }
 
     vec2 adj_texcoords = uvp;   // Added (remaster): parallax above (the old screen-space version is unused)
@@ -695,6 +750,14 @@ void main(void)
     }
 #endif
 
+    // Added (remaster): water's body colour comes from a heavily blurred version of its 1997
+    // texture (the printed foam pattern would fight the real ripples), with a hint of the detail.
+    if (isWater && (tex_mode == TEX_MODE_16BPP || tex_mode == TEX_MODE_BILINEAR_16BPP))
+    {
+        vec3 body = texture(tex, adj_texcoords, 5.0).bgr;
+        sampled_color.rgb = mix(body, sampled_color.rgb, 0.18);
+    }
+
     vec4 albedoFactor_copy = albedoFactor;
 
     if (blend_mode == D3DBLEND_INVSRCALPHA)
@@ -736,6 +799,22 @@ void main(void)
         if (bNoSpec) ppl_spec = vec3(0.0);
         // Highlights take the surface colour on metals, stay mostly white otherwise.
         main_color.rgb += ppl_spec * mix(vec3(1.0), sampled_color.rgb, mix(0.35, 1.0, mat_metal));
+    }
+    // Added (remaster): water body and sky reflection. The 1997 texture becomes the colour of
+    // the water body, darker the more it reflects (fresnel); on sky levels it mirrors the
+    // volumetric sky, and the reflection pass adds what's on screen (walls, people, lights).
+    if (isWater)
+    {
+        vec3 V = normalize(-ppl_P);
+        float F = 0.02 + 0.98 * pow(1.0 - clamp(dot(ppl_N, V), 0.0, 1.0), 5.0);
+        main_color.rgb *= mix(0.6, 0.25, F);
+        if (u_skyOn != 0)
+        {
+            vec3 Rc = reflect(-V, ppl_N);
+            vec3 Rw = normalize(vec3(dot(Rc, u_skyWX), dot(Rc, u_skyWY), dot(Rc, u_skyWZ)));
+            Rw.z = abs(Rw.z);
+            main_color.rgb += skyColor(Rw) * (F * 0.8 / (1.0 + 10.4 * 0.25));
+        }
     }
     // Added (remaster): where the baked light on a model goes past full (a boot next to a floor
     // strip), the excess glows on top in the light's colour, whatever the texture: an edge that

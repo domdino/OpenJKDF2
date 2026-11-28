@@ -890,6 +890,9 @@ int rdMaterial_AddToTextureCache(rdMaterial *pMaterial, rdTexture *texture, int 
         if (surface->texture_loaded)
         {
             std3D_UpdateFrameCount(surface);
+#ifdef SDL2_RENDER
+            if (surface->surf_fx < 0) surface->surf_fx = std3D_SurfaceFxForName(pMaterial->mat_fpath); // Added (remaster)
+#endif
             return 1;
         }
 #ifdef SDL2_RENDER
@@ -914,6 +917,9 @@ int rdMaterial_AddToTextureCache(rdMaterial *pMaterial, rdTexture *texture, int 
         if ( surface->texture_loaded )
         {
             std3D_UpdateFrameCount(surface);
+#ifdef SDL2_RENDER
+            if (surface->surf_fx < 0) surface->surf_fx = std3D_SurfaceFxForName(pMaterial->mat_fpath); // Added (remaster)
+#endif
             return 1;
         }
 #ifdef SDL2_RENDER

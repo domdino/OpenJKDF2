@@ -1062,6 +1062,7 @@ typedef struct rdDDrawSurface
     uint32_t displacement_texture_id;
     uint32_t orm_texture_id;    // Added (remaster): HD material map, R = AO, G = roughness, B = metalness
     uint32_t normal_texture_id; // Added (remaster): HD tangent-space normal map (OpenGL, +Y up)
+    int32_t surf_fx;            // Added (remaster): procedural surface effect (std3D_SurfaceFxForName), 0 = none
     flex_t emissive_factor[3];
     flex_t albedo_factor[4];
     flex_t displacement_factor;

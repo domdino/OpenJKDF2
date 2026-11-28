@@ -111,6 +111,7 @@ int std3D_PurgeTextureCache(size_t size);
 void std3D_PurgeEntireTextureCache();
 int std3D_ClearZBuffer();
 int std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is_alpha_tex, int no_alpha);
+int std3D_SurfaceFxForName(const char* pName); // Added (remaster): procedural surface effect for a material name
 void std3D_DrawMenu();
 // Added (remaster): HD replacement cutscene frame, drawn instead of the SMK picture.
 void std3D_SetCutsceneFrame(const uint8_t* bgra, int w, int h, int stride);

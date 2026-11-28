@@ -139,6 +139,7 @@ extern int jkPlayer_aMotsFpBins[74];
 
 #ifdef QOL_IMPROVEMENTS
 extern int jkPlayer_fov;
+extern flex_t jkPlayer_aimZoom; // Added (remaster): left-trigger zoom, as a fraction of the FOV (1 = off)
 extern int jkPlayer_fovIsVertical;
 extern int jkPlayer_enableTextureFilter;
 extern int jkPlayer_enableOrigAspect;
@@ -171,7 +172,43 @@ extern int jkPlayer_bSaberGlow;
 extern flex_t jkPlayer_saberGlowSize;
 extern flex_t jkPlayer_saberGlowStrength;
 extern int jkPlayer_bSaberTrails;
+extern int jkPlayer_bVolumetricSky;
+extern int jkPlayer_bLightmaps;
+extern int jkPlayer_bTerrainSkin;
+extern int jkPlayer_bScreens; // Added (remaster)
+extern int jkPlayer_bGrass; // Added (remaster)
+extern int jkPlayer_bRain; // Added (remaster)
+extern flex_t jkPlayer_rain; // Added (remaster)
+extern flex_t jkPlayer_grassWind; // Added (remaster)
+extern flex_t jkPlayer_lightmapFill;
+extern flex_t jkPlayer_lightmapGain;
+extern flex_t jkPlayer_lightmapMax;
+extern int jkPlayer_bLightProbes;
+extern int jkPlayer_bVolumetricFog;
+extern int jkPlayer_bLensFlares;
+extern flex_t jkPlayer_flareStrength;
+extern flex_t jkPlayer_fixtureBloom;
+extern flex_t jkPlayer_fogDensity;
+extern flex_t jkPlayer_fogGain;
+extern flex_t jkPlayer_fogMaxDist;
+extern flex_t jkPlayer_fogNoise;
+extern flex_t jkPlayer_heightFog;
+extern int jkPlayer_fogVolumes;
+extern int jkPlayer_bSmoke;
+extern flex_t jkPlayer_dust;
+extern int jkPlayer_bCinematicLight;
+extern flex_t jkPlayer_cineKey;
+extern flex_t jkPlayer_cineFill;
+extern flex_t jkPlayer_cineRim;
+extern flex_t jkPlayer_cineUnder;
+extern flex_t jkPlayer_cineSat;
+extern flex_t jkPlayer_cineFloorRim;
+extern flex_t jkPlayer_cineGlow;
+extern flex_t jkPlayer_skyCoverage;
+extern flex_t jkPlayer_skySunAzimuth;
+extern flex_t jkPlayer_skySunElevation;
 extern int jkPlayer_bAutoRenderScale;
+extern int jkPlayer_upscaler;
 
 // Added (remaster): one switch for the whole remastered look. 1 = tuned defaults for every
 // remaster feature (per-pixel light, reflections, haze, shafts, grade, bloom, SSAO);

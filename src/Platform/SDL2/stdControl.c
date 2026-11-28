@@ -829,10 +829,9 @@ void stdControl_ReadGamepad(int idx) {
     sithControl_BindControl(INPUT_FUNC_PREVSKILL, KEY_JOY1_HLEFT, 0);
     sithControl_BindControl(INPUT_FUNC_NEXTSKILL, KEY_JOY1_HRIGHT, 0);
 
-    sithControl_BindControl(INPUT_FUNC_PREVWEAPON, KEY_JOY1_B10, 0); // lbump
+    sithControl_DefaultHelper(INPUT_FUNC_FIRE2, KEY_JOY1_B10, 2); // lbump: alt-fire (Added (remaster): the left trigger zooms, sithCamera_AimZoom)
     sithControl_BindControl(INPUT_FUNC_NEXTWEAPON, KEY_JOY1_B11, 0); // rbump
 
-    sithControl_DefaultHelper(INPUT_FUNC_FIRE2, KEY_JOY1_B16, 2); // ltrig
     sithControl_DefaultHelper(INPUT_FUNC_FIRE1, KEY_JOY1_B17, 2); // rtrig
     */
 

@@ -21,6 +21,7 @@ uint8_t* stdDisplay_GetPalette()
 
 #else
 #include "SDL2_helper.h"
+#include "Platform/gfx.h" // Added (remaster): graphics layer
 #include <assert.h>
 
 // SDL3: indexed surfaces have no palette by default, and CreateSurfacePalette()
@@ -108,8 +109,8 @@ int stdDisplay_SetMode(unsigned int modeIdx, const void *palette, int paged)
 
     if (Video_bModeSet)
     {
-        glDeleteTextures(1, &Video_menuTexId);
-        glDeleteTextures(1, &Video_overlayTexId);
+        { gfxTex t = Video_menuTexId; gfx_TexFree(&t); Video_menuTexId = 0; } // Added (remaster): graphics layer
+        { gfxTex t = Video_overlayTexId; gfx_TexFree(&t); Video_overlayTexId = 0; }
         if (Video_otherBuf.sdlSurface)
             SDL_DestroySurface(Video_otherBuf.sdlSurface);
         if (Video_menuBuffer.sdlSurface)
@@ -170,19 +171,15 @@ int stdDisplay_SetMode(unsigned int modeIdx, const void *palette, int paged)
     Video_otherBuf.format.format.bpp = 8;
     Video_overlayMapBuffer.format.format.bpp = 8;
     
-    glGenTextures(1, &Video_menuTexId);
-    glBindTexture(GL_TEXTURE_2D, Video_menuTexId);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, newW, newH, 0, GL_RED, GL_UNSIGNED_BYTE, Video_menuBuffer.sdlSurface->pixels);
-    
-    glGenTextures(1, &Video_overlayTexId);
-    glBindTexture(GL_TEXTURE_2D, Video_overlayTexId);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, newW, newH, 0, GL_RED, GL_UNSIGNED_BYTE, Video_overlayMapBuffer.sdlSurface->pixels);
+    // Added (remaster): graphics layer. 8-bit, nearest, wrap left at the default (repeat); the
+    // surfaces' rows are SDL's pitch apart, so they upload with that row length.
+    {
+        gfxTexDesc td = {GFX_NEAREST, GFX_NEAREST, 1, 0, 0};
+        Video_menuTexId = gfx_TexCreate2D(newW, newH, GFX_R8, &td, NULL);
+        gfx_TexUpdate2DRows(Video_menuTexId, 0, 0, newW, newH, GFX_R8, menuSurface->pitch, Video_menuBuffer.sdlSurface->pixels);
+        Video_overlayTexId = gfx_TexCreate2D(newW, newH, GFX_R8, &td, NULL);
+        gfx_TexUpdate2DRows(Video_overlayTexId, 0, 0, newW, newH, GFX_R8, overlaySurface->pitch, Video_overlayMapBuffer.sdlSurface->pixels);
+    }
     
 
     Video_bModeSet = 1;

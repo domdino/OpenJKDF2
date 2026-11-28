@@ -15,6 +15,10 @@
 #define RD_PROC_FLAG_SABER_BLADE 0x20000000u // Added (remaster): procedural lightsaber blade
 #define RD_TRI_FLAG_SABER_BLADE 0x80000
 #define RD_TRI_FLAG_SABER_RGB  0x40000
+#define RD_PROC_FLAG_SKY 0x10000000u // Added (remaster): volumetric sky surface (sithRender)
+#define RD_TRI_FLAG_SKY 0x100000
+#define RD_PROC_FLAG_MODEL 0x08000000u // Added (remaster): face of a 3D model (rdModel3), cinematic key/rim light
+#define RD_TRI_FLAG_MODEL 0x200000
 
 #ifdef RDCACHE_RENDER_LINES
 static int rdCache_totalLines = 0;
@@ -117,6 +121,8 @@ rdProcEntry *rdCache_GetProcEntry()
 
     // Added: Try and prevent weird issues.
     out_procEntry->material = NULL;
+    out_procEntry->lightmapSurface = -1; // Added (remaster): set by sithRender for level faces
+    out_procEntry->rgbLight = 0;
 
     return out_procEntry;
 }
@@ -392,7 +398,7 @@ int rdCache_SendFaceListToHardware()
 
         // Added: We need to know if a face is flex_d_t-sided
         if ((active_6c->type & RD_FF_DOUBLE_SIDED) &&
-            (active_6c->light_flags & ~(RD_PROC_FLAG_SABER_RGB | RD_PROC_FLAG_SABER_BLADE)))
+            (active_6c->light_flags & ~(RD_PROC_FLAG_SABER_RGB | RD_PROC_FLAG_SABER_BLADE | RD_PROC_FLAG_SKY | RD_PROC_FLAG_MODEL)))
         {
             flags_idk_ |= 0x10000;
         }
@@ -667,6 +673,10 @@ int rdCache_SendFaceListToHardware()
         // Added (remaster): procedural lightsaber blade (rdPolyline): additive (premultiplied
         // translucent path, alpha 0), depth-tested, no depth write; colour and raw blade-space
         // UVs are set per vertex below.
+        if (active_6c->light_flags & RD_PROC_FLAG_SKY) // Added (remaster): drawn by the volumetric sky shader
+            flags_idk_ |= RD_TRI_FLAG_SKY;
+        if (active_6c->light_flags & RD_PROC_FLAG_MODEL) // Added (remaster): cinematic key/rim light
+            flags_idk_ |= RD_TRI_FLAG_MODEL;
         int bSaberBlade = (active_6c->light_flags & RD_PROC_FLAG_SABER_BLADE) != 0;
         if (bSaberBlade) {
             flags_idk_ |= RD_TRI_FLAG_SABER_BLADE | 0x400 | 0x800;
@@ -705,12 +715,25 @@ int rdCache_SendFaceListToHardware()
             {
                 // MOTS added
 #ifdef JKM_LIGHTING
-                if (rdGetVertexColorMode() == 1) {
+                if (rdGetVertexColorMode() == 1 || active_6c->rgbLight) { // Added (remaster): || rgbLight
                     flex_t* iterRedIntense = active_6c->paRedIntensities;
                     flex_t* iterGreenIntense = active_6c->paGreenIntensities;
                     flex_t* iterBlueIntense = active_6c->paBlueIntensities;
 
                     vert_lights_iter_cnt = active_6c->numVertices;
+                    // Added (remaster): light-probe faces keep what goes past full light as glow
+                    // (vertexIntensities is free on RGB faces), before it's clamped away.
+                    if (active_6c->rgbLight)
+                    {
+                        for (int gi = 0; gi < active_6c->numVertices; gi++)
+                        {
+                            flex_t mx = active_6c->paRedIntensities[gi];
+                            if (active_6c->paGreenIntensities[gi] > mx) mx = active_6c->paGreenIntensities[gi];
+                            if (active_6c->paBlueIntensities[gi] > mx) mx = active_6c->paBlueIntensities[gi];
+                            mx += active_6c->extralight - 1.0;
+                            active_6c->vertexIntensities[gi] = mx > 0 ? mx * jkPlayer_cineGlow : 0;
+                        }
+                    }
                     do
                     {
                         *iterRedIntense = stdMath_Clamp(stdMath_Clamp(*iterRedIntense + active_6c->extralight, 0.0, 1.0), v148, 1.0) * 255.0;
@@ -811,6 +834,10 @@ int rdCache_SendFaceListToHardware()
 
 #ifndef TARGET_TWL
                 rdCache_aHWVertices[rdCache_totalVerts].nz = 0.0;
+                // Added (remaster): world surface + 1 for baked light maps (0 = none).
+                rdCache_aHWVertices[rdCache_totalVerts].ny = (float)(active_6c->lightmapSurface + 1);
+                if (active_6c->rgbLight && lighting_capability == 3) // Added (remaster): light-probe glow
+                    rdCache_aHWVertices[rdCache_totalVerts].nz = active_6c->vertexIntensities[vtx_idx];
 #endif
                 if ( lighting_capability == 0 )
                 {
@@ -832,7 +859,7 @@ int rdCache_SendFaceListToHardware()
                 else
                 {
                     // MOTS added
-                    if (rdGetVertexColorMode() != 1 || lighting_capability != 3)
+                    if ((rdGetVertexColorMode() != 1 && !active_6c->rgbLight) || lighting_capability != 3) // Added (remaster): rgbLight
                     {
                         if ( lighting_capability == 3 )
                             light_level = active_6c->vertexIntensities[vtx_idx];
@@ -1170,6 +1197,7 @@ LABEL_232:
 #else
             rdCache_aHWVertices[rdCache_totalVerts].nx = v88 / 32.0;
             rdCache_aHWVertices[rdCache_totalVerts].nz = 0.0;
+            rdCache_aHWVertices[rdCache_totalVerts].ny = (float)(active_6c->lightmapSurface + 1); // Added (remaster): light maps
 #endif
 
 #ifdef TARGET_TWL

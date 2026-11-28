@@ -142,6 +142,86 @@ def log(*a):
     print("JA2JK:", *a, flush=True)
 
 
+# --natural-lying: a passed-out pose authored here instead of copied from the JK model's joints.
+# Copying a crude 1997 pose joint for joint onto a detailed character twists it (the bar drunk).
+# Limb directions are in the standing frame (facing +Y, up +Z, right +X); the body is then laid on
+# its back (forward turns to up) and placed where the JK model lies, back on the table.
+NATURAL_LYING = [
+    # Upper arms flopped out flat, forearms hanging over the table's edge (standing -Y turns to
+    # down once he's laid on his back).
+    ("lhumerus", "lradius", (-0.90, 0.00, -0.42)),
+    ("lradius", "lhand", (-0.35, -0.85, -0.25)),
+    ("rhumerus", "rradius", (0.85, 0.05, -0.50)),
+    ("rradius", "rhand", (0.30, -0.75, -0.55)),
+    # Thighs flat and a little apart, calves dangling off the end of the table.
+    ("lfemurYZ", "ltibia", (-0.12, 0.00, -1.0)),
+    ("ltibia", "ltalus", (-0.05, -0.85, -0.50)),
+    ("rfemurYZ", "rtibia", (0.15, 0.10, -1.0)),
+    ("rtibia", "rtalus", (0.10, -0.80, -0.60)),
+]
+
+
+def natural_lying(arm, rest, jk, roles, joint):
+    import numpy as np
+    A = arm.matrix_world
+    Ainv = A.inverted()
+    for pb in arm.pose.bones:
+        pb.matrix_basis = Matrix.Identity(4)
+    bpy.context.view_layer.update()
+    W = lambda b: A @ arm.pose.bones[b].head
+    for bone, child, d in NATURAL_LYING:
+        if bone not in arm.pose.bones or child not in arm.pose.bones:
+            continue
+        pb = arm.pose.bones[bone]
+        cur = (W(child) - W(bone)).normalized()
+        R = cur.rotation_difference(Vector(d).normalized()).to_matrix().to_4x4()
+        h = W(bone)
+        pb.matrix = Ainv @ Matrix.Translation(h) @ R @ Matrix.Translation(-h) @ A @ pb.matrix
+        bpy.context.view_layer.update()
+    if "cranium" in arm.pose.bones:   # head lolled to one side and a little back
+        pb = arm.pose.bones["cranium"]
+        h = W("cranium")
+        R = (Matrix.Rotation(math.radians(35), 4, "Z") @ Matrix.Rotation(math.radians(-12), 4, "X"))
+        pb.matrix = Ainv @ Matrix.Translation(h) @ R @ Matrix.Translation(-h) @ A @ pb.matrix
+        bpy.context.view_layer.update()
+    bpy.ops.object.mode_set(mode="OBJECT")
+    # Lay him on his back: forward (+Y) turns to up, head (+Z) to -Y; then turn him to lie the way
+    # the JK model does (hips to head), hips over the JK hips, back on the table.
+    pelvis = W("pelvis")
+    jk_dir = Vector((joint["head"] - joint["hip"]).to_2d()).normalized()
+    yaw = math.atan2(jk_dir.y, jk_dir.x) - math.atan2(-1.0, 0.0)
+    T = Matrix.Rotation(yaw, 4, "Z") @ Matrix.Rotation(math.radians(90), 4, "X") @ Matrix.Translation(-pelvis)
+    tops = [o for o in bpy.data.objects if o.parent is None]
+    for o in tops:
+        o.matrix_world = T @ o.matrix_world
+    bpy.context.view_layer.update()
+    # The table: the lowest point of the JK model's torso and hips.
+    zs = []
+    for k, me in enumerate(jk.geosets[0]):
+        ns = [i for i, nd in enumerate(jk.nodes) if nd.mesh == k and nd.name.lower() in ("torso", "hips")]
+        if ns:
+            zs += [(rest[ns[0]] @ [v[0], v[1], v[2], 1])[2] for v in me.verts]
+    table = min(zs) if zs else joint["hip"].z
+    dg = bpy.context.evaluated_depsgraph_get()
+    back = []
+    for o in visible_lod0():
+        oe = o.evaluated_get(dg)
+        me = oe.to_mesh()
+        for v in me.vertices:
+            p = oe.matrix_world @ v.co
+            if p.to_2d().length < 0.05:   # under the torso and hips, not the limbs
+                back.append(p.z)
+        oe.to_mesh_clear()
+    lift = table - (min(back) if back else 0.0)
+    T2 = Matrix.Translation((joint["hip"].x, joint["hip"].y, lift))
+    for o in tops:
+        o.matrix_world = T2 @ o.matrix_world
+    bpy.context.view_layer.update()
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.mode_set(mode="POSE")
+    log("natural lying pose: back on the table at z %.3f, turned %.0f degrees" % (table, math.degrees(yaw)))
+
+
 def visible_lod0():
     root0 = bpy.data.objects.get("model_root_0")
     return [o for o in root0.children_recursive
@@ -245,6 +325,14 @@ def main():
     log("JK nodes for roles:", {r: jk.nodes[i].name for r, i in sorted(roles.items())})
     joint_of = [Vector((rest[i] @ [-nd.pivot[0], -nd.pivot[1], -nd.pivot[2], 1])[:3]) for i, nd in enumerate(jk.nodes)]
     joint = {r: joint_of[i] for r, i in roles.items()}
+    # --flatten F: lower whatever sticks up above the hips towards hip height (F = 0.5 halves it).
+    # The bar drunk's raised knee looms with Jedi Academy's thick legs; his back and anything
+    # hanging below the table stay where they are.
+    if "--flatten" in argv:
+        f = float(argv[argv.index("--flatten") + 1])
+        z0 = joint["hip"].z
+        joint = {r: (Vector((v.x, v.y, z0 + (v.z - z0) * f)) if v.z > z0 else v) for r, v in joint.items()}
+        log("pose above the hips flattened to %.0f %%" % (f * 100))
     snap = [(b, r, c) for b, r, c in SNAP if r in native]
     zs = []
     for k, me in enumerate(jk.geosets[0]):
@@ -252,6 +340,20 @@ def main():
         if ns:
             zs += [(rest[ns[0]] @ [v[0], v[1], v[2], 1])[2] for v in me.verts]
     jk_lo, jk_hi = min(zs), max(zs)
+    # --scale-ref <standing .3do>: size from a standing model of the same character. A model
+    # baked lying down (the Nar Shaddaa bar drunk) is only as tall as it is thick, which made the
+    # character half size and then stretched thin to reach the joints.
+    jk_height = jk_hi - jk_lo
+    if "--scale-ref" in argv:
+        ref = jk3do.load(argv[argv.index("--scale-ref") + 1])
+        rrest = jk3do.rest_matrices(ref)
+        rz = []
+        for k, me in enumerate(ref.geosets[0]):
+            ns = [i for i, nd in enumerate(ref.nodes) if nd.mesh == k]
+            if ns:
+                rz += [(rrest[ns[0]] @ [v[0], v[1], v[2], 1])[2] for v in me.verts]
+        jk_height = max(rz) - min(rz)
+        log("scale from %s: height %.4f (the target is %.4f tall)" % (os.path.basename(argv[argv.index("--scale-ref") + 1]), jk_height, jk_hi - jk_lo))
 
     for o in list(bpy.data.objects):  # factory scene: cube, camera, light
         bpy.data.objects.remove(o, do_unlink=True)
@@ -264,7 +366,7 @@ def main():
     # Global fit: face +Y, scale to JK height, stand on JK's floor, centred on JK's hip
     pts = [o.matrix_world @ v.co for o in meshes for v in o.data.vertices]
     ja_lo, ja_hi = min(p.z for p in pts), max(p.z for p in pts)
-    s = (jk_hi - jk_lo) / (ja_hi - ja_lo)
+    s = jk_height / (ja_hi - ja_lo)
     pelvis = arm.matrix_world @ arm.data.bones["pelvis"].head_local
     rot = Matrix.Rotation(math.pi, 4, "Z")
     p2 = rot @ pelvis
@@ -274,7 +376,7 @@ def main():
     for o in tops:
         o.matrix_world = G @ o.matrix_world
     bpy.context.view_layer.update()
-    log("scale %.5f, JA height %.3f -> JK %.4f" % (s, ja_hi - ja_lo, jk_hi - jk_lo))
+    log("scale %.5f, JA height %.3f -> JK %.4f" % (s, ja_hi - ja_lo, jk_height))
 
     # Snap limbs onto JK joints (armature space), parents first. Connected bones are pinned to
     # their parent's tip and can't be moved, so disconnect them first (rest pose unchanged).
@@ -289,14 +391,51 @@ def main():
     log("pre-snap offsets (x,y,z):", {b: tuple(round(c, 4) for c in v) for b, v in pre.items()})
     # Posture first: hips, then the whole upper body (shoulder line, lean, twist), as blocks.
     W = lambda b: arm.matrix_world @ arm.pose.bones[b].head
+    lying = False
     if {"lthigh", "rthigh", "torso"} <= native:
-        # base point straight below the hip midpoint: only the hip line's turn is matched
+        # Base point below the hip midpoint (world down), so only the hip line's turn is matched.
         drop = Vector((0, 0, 0.05))
-        align_block(arm, "pelvis", W("lfemurYZ"), W("rfemurYZ"), (W("lfemurYZ") + W("rfemurYZ")) / 2 - drop,
-                    joint["lthigh"], joint["rthigh"], (joint["lthigh"] + joint["rthigh"]) / 2 - drop, move=False)
+        jk_mid = (joint["lthigh"] + joint["rthigh"]) / 2
+        spine = jk_mid - joint["torso"]
+        lying = spine.length > 1e-6 and spine.normalized().dot(Vector((0, 0, -1))) < 0.7   # >~45 deg off vertical
+        if not lying:
+            align_block(arm, "pelvis", W("lfemurYZ"), W("rfemurYZ"), (W("lfemurYZ") + W("rfemurYZ")) / 2 - drop,
+                        joint["lthigh"], joint["rthigh"], jk_mid - drop, move=False)
+        else:
+            # A model baked lying down (the bar drunk, on his back): "down" and a shoulder triangle
+            # can't tell chest from back on a flat body, so each block is turned to face the way
+            # the JK node faces (its rest rotation applied to the model's forward, +Y).
+            log("lying pose: hips and torso turned to the JK nodes' facing")
+            def jk_fwd(role):
+                M = rest[roles[role]]
+                return Vector(M[:3, :3] @ [0.0, 1.0, 0.0]).normalized()
+            # The JA model's facing at rest, from its own hips: up x (right - left) is forward.
+            ja_rest_fwd = Vector((0, 0, 1)).cross(W("rfemurYZ") - W("lfemurYZ")).normalized()
+            def ja_fwd(bone):
+                pb = arm.pose.bones[bone]
+                A = arm.matrix_world
+                cur = (A @ pb.matrix).to_quaternion()
+                rst = (A @ pb.bone.matrix_local).to_quaternion()
+                return ((cur @ rst.inverted()) @ ja_rest_fwd).normalized()
+            def base(l, r, fwd):
+                x = (l - r).normalized()
+                f = (fwd - x * fwd.dot(x)).normalized()
+                return (l + r) / 2 - x.cross(f) * 0.05   # frame3 takes "up" = midpoint - base
+            align_block(arm, "pelvis", W("lfemurYZ"), W("rfemurYZ"), base(W("lfemurYZ"), W("rfemurYZ"), ja_fwd("pelvis")),
+                        joint["lthigh"], joint["rthigh"], base(joint["lthigh"], joint["rthigh"], jk_fwd("hip")), move=False)
     if {"lshouldr", "rshouldr", "torso"} <= native:
-        align_block(arm, "upper_lumbar", W("lhumerus"), W("rhumerus"), W("upper_lumbar"),
-                    joint["lshouldr"], joint["rshouldr"], joint["torso"])
+        if not lying:
+            align_block(arm, "upper_lumbar", W("lhumerus"), W("rhumerus"), W("upper_lumbar"),
+                        joint["lshouldr"], joint["rshouldr"], joint["torso"])
+        else:
+            align_block(arm, "upper_lumbar", W("lhumerus"), W("rhumerus"), base(W("lhumerus"), W("rhumerus"), ja_fwd("upper_lumbar")),
+                        joint["lshouldr"], joint["rshouldr"], base(joint["lshouldr"], joint["rshouldr"], jk_fwd("torso")))
+            log("facing after: pelvis %s (JK hips %s), chest %s (JK torso %s)" % (
+                tuple(round(c, 2) for c in ja_fwd("pelvis")), tuple(round(c, 2) for c in jk_fwd("hip")),
+                tuple(round(c, 2) for c in ja_fwd("upper_lumbar")), tuple(round(c, 2) for c in jk_fwd("torso"))))
+            log("JA left thigh %s right thigh %s; JK lleg %s rleg %s" % (
+                tuple(round(c, 3) for c in W("lfemurYZ")), tuple(round(c, 3) for c in W("rfemurYZ")),
+                tuple(round(c, 3) for c in joint["lthigh"]), tuple(round(c, 3) for c in joint["rthigh"])))
     post = {b: round(((arm.matrix_world @ arm.pose.bones[b].head) - joint[n]).length, 4)
             for b, n, _ in SNAP if b in arm.pose.bones and n in roles}
     log("offsets after posture fit:", post)
@@ -320,7 +459,24 @@ def main():
     # Keep the head facing straight ahead and upright (as the JK originals do at rest), undoing the
     # upper body's lean/twist for the head only. (JK head nodes' own rest rotations are compensated
     # by their meshes, so they can't be used as a target.)
-    if "head" in native and "cranium" in arm.pose.bones:
+    if lying and "head" in native and "cranium" in arm.pose.bones:
+        # Lying down: the JK head node does carry the pose (the drunk's head lolls back), so turn
+        # the head to face and tilt the way it does instead of standing it upright.
+        pb = arm.pose.bones["cranium"]
+        A = arm.matrix_world
+        cur = (A @ pb.matrix).to_quaternion() @ (A @ pb.bone.matrix_local).to_quaternion().inverted()
+        def frame(f, u):
+            f = f.normalized()
+            u = (u - f * u.dot(f)).normalized()
+            return Matrix((f, u, f.cross(u))).transposed()
+        Mh = rest[roles["head"]]
+        R = frame(Vector(Mh[:3, :3] @ [0.0, 1.0, 0.0]), Vector(Mh[:3, :3] @ [0.0, 0.0, 1.0])) @ \
+            frame(cur @ ja_rest_fwd, cur @ Vector((0, 0, 1))).transposed()
+        hw = A @ pb.head
+        pb.matrix = A.inverted() @ Matrix.Translation(hw) @ R.to_4x4() @ Matrix.Translation(-hw) @ A @ pb.matrix
+        bpy.context.view_layer.update()
+        log("lying pose: head turned to the JK head's facing")
+    elif "head" in native and "cranium" in arm.pose.bones:
         pb = arm.pose.bones["cranium"]
         before = pb.matrix.to_3x3()
         rest_rot = arm.data.bones["cranium"].matrix_local.to_3x3()
@@ -329,6 +485,9 @@ def main():
         log("head turned %.1f degrees back to face forward" % math.degrees((before.transposed() @ rest_rot).to_quaternion().angle))
     errs = {b: ((arm.matrix_world @ arm.pose.bones[b].head) - joint[n]).length for b, n, _ in snap if b in arm.pose.bones}
     log("max joint error after snapping: %.6f" % max(errs.values()), {b: round(e, 5) for b, e in errs.items() if e > 1e-4})
+
+    if "--natural-lying" in argv:
+        natural_lying(arm, rest, jk, roles, joint)
 
     bpy.ops.object.mode_set(mode="OBJECT")
 
@@ -379,6 +538,19 @@ def main():
                               "extralight": 0.0, "idx": idx})
             out.face_normals.append((pn.x, pn.y, pn.z))
         oe.to_mesh_clear()
+    # --squash F: squash everything above the hips' height by F (a body settling as it lies; the
+    # bar drunk only: Jedi Academy's bulky Trandoshan bulged half a metre off the table). Static
+    # models only: the vertices move, the skeleton doesn't.
+    if "--squash" in argv:
+        f = float(argv[argv.index("--squash") + 1])
+        zh = joint["hip"].z
+        out.verts = [(v[0], v[1], zh + (v[2] - zh) * f if v[2] > zh else v[2], v[3]) for v in out.verts]
+        def fixn(n):
+            n = Vector((n[0], n[1], n[2] / f))
+            return tuple(n.normalized())
+        out.normals = [fixn(n) for n in out.normals]
+        out.face_normals = [fixn(n) for n in out.face_normals]
+        log("squashed above the hips to %.0f %%" % (f * 100))
     # The skin hangs from the root node: express it in that node's rest space.
     import numpy as np
     inv0 = np.linalg.inv(rest[0])

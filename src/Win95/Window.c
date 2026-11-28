@@ -3,6 +3,8 @@
 #include <stdlib.h>
 #include "General/stdString.h"
 #include "World/sithWorld.h"
+#include "Main/jkCutscene.h"
+#include "Dss/sithGamesave.h"
 #include "Main/sithCommand.h"
 #include "Engine/sithCamera.h"
 #include "Engine/sithKeyFrame.h"
@@ -62,6 +64,20 @@
 #define SDL_GL_SetSwapInterval(interval)    iosAngle_SetSwapInterval(interval)
 #define SDL_GL_DestroyContext(pContext)     iosAngle_DestroyContext()
 #define SDL_GL_MakeCurrent(pWindow, pCtx)   ((void)0)
+#endif
+
+// Added (remaster): Metal build (OPENJKDF2_METAL, docs/metal-stage3-design.md). No OpenGL
+// context: the graphics layer attaches Metal to the window and presents.
+#ifdef OPENJKDF2_METAL
+#include "Platform/gfx.h"
+#define SDL_GL_SwapWindow(pWindow)          gfx_Present()
+#define SDL_GL_SetSwapInterval(interval)    gfx_SetVsync(interval)
+#define SDL_GL_DestroyContext(pContext)     gfx_WindowDetach()
+#define SDL_GL_MakeCurrent(pWindow, pCtx)   ((void)0)
+#define SDL_GL_CreateContext(pWindow)       ((SDL_GLContext)gfx_WindowAttach(pWindow))
+#define SDL_GL_SetAttribute(attr, value)    ((void)0)
+#undef SDL_WINDOW_OPENGL
+#define SDL_WINDOW_OPENGL                   SDL_WINDOW_METAL
 #endif
 
 #include <string.h>
@@ -1338,7 +1354,14 @@ void Window_SdlUpdate()
 #endif
             std3D_DrawMenu();
             std3D_EndScene();
-            if (jkCutscene_isRendering) Window_DevCaptureTick(); // Added (remaster): captures can shoot cutscenes
+            // Added (remaster): captures can shoot cutscenes, and the menus with OPENJKDF2_CAPTURE_MENU=1
+            // (which skips the intro, as Escape would, so the shot lands on the main menu).
+            {
+                const char* pMenu = getenv("OPENJKDF2_CAPTURE_MENU");
+                int bMenu = pMenu && pMenu[0] == '1';
+                if (bMenu && jkCutscene_isRendering) jkCutscene_sub_421410();
+                if (jkCutscene_isRendering || bMenu) Window_DevCaptureTick();
+            }
             SDL_GL_SwapWindow(displayWindow);
         }
         else {
@@ -1517,12 +1540,30 @@ static void Window_DevCaptureTick(void)
                 printf("CAPTURE: command %s -> %d\n", c, jkDev_TryCommand(c));
             }
         }
+        // OPENJKDF2_CAPTURE_SAVE=file.jks: restore that save (from the capture profile's folder)
+        // once the level is up, so the shot comes after the save-restore load path.
+        const char* pSave = getenv("OPENJKDF2_CAPTURE_SAVE");
+        // OPENJKDF2_CAPTURE_SAVE=@roundtrip: save the game now and restore that save 3 s later.
+        if (pSave && !strcmp(pSave, "@roundtrip")) {
+            printf("CAPTURE: saving _capture_rt.jks -> %d\n", sithGamesave_Save("_capture_rt.jks", 1, 0, (char16_t*)u"capture"));
+        }
+        else if (pSave && pSave[0]) {
+            char aSave[128];
+            stdString_SafeStrCopy(aSave, pSave, sizeof(aSave));
+            printf("CAPTURE: restoring save %s -> %d\n", aSave, sithGamesave_Restore(aSave, 0, 0));
+        }
         tMark = now;
         state = 1;
         return;
     }
 
     if (state == 1) {
+        static int bRoundtripDone = 0;
+        const char* pRt = getenv("OPENJKDF2_CAPTURE_SAVE");
+        if (pRt && !strcmp(pRt, "@roundtrip") && !bRoundtripDone && now - tMark > 3000000000ull) {
+            printf("CAPTURE: restoring _capture_rt.jks -> %d\n", sithGamesave_Restore("_capture_rt.jks", 0, 0));
+            bRoundtripDone = 1;
+        }
         // Weapon switch 2 s in, after the level's startup scripts have picked their weapon.
         static int bWeaponDone = 0;
         const char* pWeap = getenv("OPENJKDF2_CAPTURE_WEAPON");
@@ -1554,10 +1595,26 @@ static void Window_DevCaptureTick(void)
                 const char* pWarp = getenv("OPENJKDF2_CAPTURE_WARP");
                 if (pWarp && pWarp[0]) sithCommand_Warp(NULL, pWarp);
                 rdVector_Zero3(&pPlayer->actorParams.headPYR);
+                // OPENJKDF2_CAPTURE_PITCH=deg: look up (+) or down (-) instead.
+                const char* pPitch = getenv("OPENJKDF2_CAPTURE_PITCH");
+                if (pPitch && pPitch[0]) pPlayer->actorParams.headPYR.x = (flex_t)atof(pPitch);
             }
             // OPENJKDF2_CAPTURE_CAMERA=N: cycle the camera N times (1 = third person, to see Kyle).
             const char* pCam = getenv("OPENJKDF2_CAPTURE_CAMERA");
             for (int c = pCam ? atoi(pCam) : 0; c > 0; c--) sithCamera_CycleCamera();
+            // OPENJKDF2_CAPTURE_CAMOFF="x y z": with CAPTURE_CAMERA=1, put the camera there in Kyle's
+            // frame (x right, y forward, z up) looking back at him, e.g. "0.25 0.3 0.05" for a
+            // front-right view of the gun in his hand.
+            const char* pCamOff = getenv("OPENJKDF2_CAPTURE_CAMOFF");
+            if (pCamOff && pCamOff[0]) {
+                extern int sithCamera_bCaptureOffset;
+                extern rdVector3 sithCamera_captureOffset;
+                float ox = 0, oy = 0, oz = 0;
+                if (sscanf(pCamOff, "%f %f %f", &ox, &oy, &oz) == 3) {
+                    sithCamera_captureOffset.x = ox; sithCamera_captureOffset.y = oy; sithCamera_captureOffset.z = oz;
+                    sithCamera_bCaptureOffset = 1;
+                }
+            }
             // OPENJKDF2_CAPTURE_KEY=kyrun0.key: play that animation on the player as timing starts
             // (shoot it mid-move with a short CAPTURE_FRAMES), e.g. to check skinned models bend right.
             const char* pKey = getenv("OPENJKDF2_CAPTURE_KEY");
@@ -1615,7 +1672,11 @@ static void Window_DevCaptureTick(void)
 
     // Give the PNG writer thread time to finish, then quit without touching player settings.
     // (bigger windows take longer to compress: ~1 s per 4 megapixels on top of 3 s)
-    if (state == 3 && now - tMark > 3000000000ull + (uint64_t)Window_xSize * Window_ySize * 250ull) {
+    // (CAPTURE_SEQ also wrote every timed frame on its own thread: give those about 60 ms each.)
+    static int bSeqWait = -1;
+    if (bSeqWait < 0) { const char* e = getenv("OPENJKDF2_CAPTURE_SEQ"); bSeqWait = (e && e[0] == '1'); }
+    uint64_t seqWaitNs = bSeqWait ? (uint64_t)nFrames * 60000000ull : 0;
+    if (state == 3 && now - tMark > 3000000000ull + (uint64_t)Window_xSize * Window_ySize * 250ull + seqWaitNs) {
         fflush(stdout);
         exit(0);
     }
@@ -1941,7 +2002,9 @@ int Window_Main_Linux(int argc, char** argv)
 
     Window_RecreateSDL2Window();
 #if !defined(TARGET_ANDROID) && !defined(TARGET_IOS) && !defined(ARCH_WASM) && !defined(RENDER_GL11)
+#ifndef OPENJKDF2_METAL // Added (remaster): no OpenGL context in the Metal build
     glewInit();
+#endif
 #endif
     
     //SDL_RenderClear(displayRenderer);

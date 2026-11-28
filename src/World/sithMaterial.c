@@ -202,10 +202,62 @@ LABEL_10:
     }
 }
 
+// Added (remaster): saved slot -> current slot, by material name, while a save is restored.
+// Index 0 is the level's list, 1 the static world's (ids with 0x8000). -2 = no entry.
+#define SITHMATERIAL_REMAP_MAX 4096
+static int16_t* sithMaterial_aRemap = NULL;
+
+void sithMaterial_RemapBegin(void)
+{
+    if (!sithMaterial_aRemap)
+        sithMaterial_aRemap = (int16_t*)malloc(sizeof(int16_t) * 2 * SITHMATERIAL_REMAP_MAX);
+    if (!sithMaterial_aRemap) return;
+    for (int i = 0; i < 2 * SITHMATERIAL_REMAP_MAX; i++) sithMaterial_aRemap[i] = -2;
+}
+
+static int sithMaterial_FindSlotByName(SithWorld* pWorld, const char* pName)
+{
+    if (!pWorld || !pWorld->aMaterials) return -1;
+    for (int i = 0; i < (int)pWorld->numMaterials; i++)
+        if (!__strcmpi(pWorld->aMaterials[i].mat_fpath, pName)) return i;
+    return -1;
+}
+
+void sithMaterial_RemapAdd(int savedId, const char* pName)
+{
+    if (!sithMaterial_aRemap || !pName || !pName[0]) return;
+    int bStatic = (savedId & 0x8000) ? 1 : 0;
+    int idx = savedId & 0x7FFF;
+    if (idx >= SITHMATERIAL_REMAP_MAX) return;
+    int now = sithMaterial_FindSlotByName(bStatic ? sithWorld_g_pStaticWorld : sithWorld_g_pCurrentWorld, pName);
+    if (now < 0) // moved between the level and the static world
+    {
+        now = sithMaterial_FindSlotByName(bStatic ? sithWorld_g_pCurrentWorld : sithWorld_g_pStaticWorld, pName);
+        if (now >= 0) now |= bStatic ? 0 : 0x8000;
+    }
+    else if (bStatic)
+        now |= 0x8000;
+    if (now >= 0) sithMaterial_aRemap[bStatic * SITHMATERIAL_REMAP_MAX + idx] = (int16_t)now;
+}
+
+void sithMaterial_RemapEnd(void)
+{
+    if (sithMaterial_aRemap) free(sithMaterial_aRemap);
+    sithMaterial_aRemap = NULL;
+}
+
 rdMaterial* sithMaterial_GetMaterialByIndex(int index)
 {
     SithWorld *world; // ecx
     rdMaterial *result; // eax
+
+    if (sithMaterial_aRemap && index >= 0) // Added (remaster): see sithMaterial_RemapAdd
+    {
+        int bStatic = (index & 0x8000) ? 1 : 0;
+        int idx = index & 0x7FFF;
+        if (idx < SITHMATERIAL_REMAP_MAX && sithMaterial_aRemap[bStatic * SITHMATERIAL_REMAP_MAX + idx] != -2)
+            index = (uint16_t)sithMaterial_aRemap[bStatic * SITHMATERIAL_REMAP_MAX + idx];
+    }
 
     world = sithWorld_g_pCurrentWorld;
     if ( (index & 0x8000) != 0 )

@@ -10,6 +10,8 @@
 #include "Primitives/rdMatrix.h"
 #include "Gameplay/sithTime.h"
 #include "Engine/rdCamera.h"
+#include "Platform/stdControl.h" // Added (remaster): aim zoom reads the left trigger
+#include <stdlib.h>
 #include "Engine/sithRender.h"
 #include "General/stdMath.h"
 #include "Dw/dwCamera.h"
@@ -18,6 +20,8 @@
 static rdVector3 sithCamera_trans = {0.0, 0.3, 0.0};
 static rdVector3 sithCamera_trans2 = {0.0, 0.2, 0.0};
 static rdVector3 sithCamera_trans3 = {0.0, 1.0, 1.0};
+int sithCamera_bCaptureOffset = 0; // Added (remaster): OPENJKDF2_CAPTURE_CAMOFF
+rdVector3 sithCamera_captureOffset = {0.0, 0.0, 0.0};
 static int sithCamera_camIdxToGlobalIdx[2] = {0,1};
 
 int sithCamera_Startup()
@@ -263,6 +267,7 @@ void sithCamera_Update(SithCamera *pCamera)
             }
             rdCamera_SetMipmapScalar(pCamera->invZoomScale);
 #endif
+            sithCamera_AimZoom(pCamera); // Added (remaster): hold the left trigger to zoom in
 
             rdMatrix_Copy34(&pCamera->orient, &focusThing->orient);
             if ( focusThing->moveType == SITH_MT_PATH && focusThing->renderData.paJointMatrices)
@@ -362,8 +367,17 @@ void sithCamera_Update(SithCamera *pCamera)
             }
 
             rdMatrix_PreTranslate34(&out, &sithCamera_trans);
+            if (sithCamera_bCaptureOffset) {
+                // Added (remaster, captures only): camera at an offset in the focus thing's frame,
+                // looking back at it (to see what Kyle holds from the side or front).
+                rdMatrix_PreTranslate34(&pCamera->orient, &sithCamera_captureOffset);
+                rdVector3 target = focusThing->position;
+                target.z += sithCamera_captureOffset.z * 0.25f;
+                rdMatrix_LookAt(&pCamera->orient, &pCamera->orient.scale, &target, 0.0);
+            } else {
             rdMatrix_PreTranslate34(&pCamera->orient, &pCamera->offset);
             rdMatrix_LookAt(&pCamera->orient, &pCamera->orient.scale, &out.scale, 0.0);
+            }
             pCamera->sector = sithCamera_SearchSectorInRadius(0, pCamera->sector, &v84, &pCamera->orient.scale, 0.02, RAYCAST_2000 | RAYCAST_200);
             break;
         case 32:
@@ -719,6 +733,32 @@ void sithCamera_CycleCamera()
 
     v1 = &sithCamera_g_aCameras[sithCamera_camIdxToGlobalIdx[cam_id]];
     sithCamera_SetCurrentCamera(v1);
+}
+
+// Added (remaster): aim zoom. Holding the gamepad's left trigger eases the first-person view in
+// to g_aimZoom x the FOV (0.7 by default; 1 turns it off) over about 0.18 s, and back out on
+// release, like aiming in modern shooters. The scripted scope/binocular zoom (Mysteries of the
+// Sith) wins while it's active.
+flex_t sithCamera_aimZoomLook = 1.0; // current view fraction (1 = not zoomed); sithControl slows turning by it
+
+void sithCamera_AimZoom(SithCamera* pCamera)
+{
+    static flex_t t = 0.0;
+    static int bApplied = 0;
+    if (!pCamera || !pCamera->rdCamera.pCanvas) return;
+    if (pCamera->bZoomed) { sithCamera_aimZoomLook = 1.0; return; }
+    static int bCaptureHeld = -1; // OPENJKDF2_CAPTURE_AIMZOOM=1: captures act as if the trigger is held
+    if (bCaptureHeld < 0) { const char* e = getenv("OPENJKDF2_CAPTURE_AIMZOOM"); bCaptureHeld = (e && e[0] == '1'); }
+    int bHeld = jkPlayer_aimZoom > 0.0 && jkPlayer_aimZoom < 1.0 && (bCaptureHeld || stdControl_ReadKey(KEY_JOY1_B16, NULL));
+    flex_t step = sithTime_g_frameTimeFlex / 0.18;
+    if (bHeld) { t += step; if (t > 1.0) t = 1.0; }
+    else       { t -= step; if (t < 0.0) t = 0.0; }
+    if (t <= 0.0 && !bApplied) { sithCamera_aimZoomLook = 1.0; return; }
+    flex_t e = t * t * (3.0 - 2.0 * t); // smoothstep: eases in and out
+    flex_t zoom = jkPlayer_aimZoom > 0.0 && jkPlayer_aimZoom < 1.0 ? jkPlayer_aimZoom : 1.0;
+    sithCamera_aimZoomLook = 1.0 - (1.0 - zoom) * e;
+    rdCamera_SetFOV(&pCamera->rdCamera, (flex_t)jkPlayer_fov * sithCamera_aimZoomLook);
+    bApplied = t > 0.0;
 }
 
 // MOTS added

@@ -701,6 +701,8 @@ typedef struct rdProcEntry
     int32_t y_max_related;
     uint32_t vertexColorMode;
     uint32_t bladeColor; // Added (remaster): procedural saber blade, ARGB (A = blade length / glow radius / 32)
+    int32_t lightmapSurface; // Added (remaster): world surface index for baked light maps, -1 = not a level face
+    int32_t rgbLight; // Added (remaster): model face lit in colour (light probes): use paRed/Green/BlueIntensities
 } rdProcEntry;
 
 typedef struct v11_struct
@@ -1060,6 +1062,7 @@ typedef struct rdDDrawSurface
     uint32_t displacement_texture_id;
     uint32_t orm_texture_id;    // Added (remaster): HD material map, R = AO, G = roughness, B = metalness
     uint32_t normal_texture_id; // Added (remaster): HD tangent-space normal map (OpenGL, +Y up)
+    int32_t surf_fx;            // Added (remaster): procedural surface effect (std3D_SurfaceFxForName), 0 = none
     flex_t emissive_factor[3];
     flex_t albedo_factor[4];
     flex_t displacement_factor;

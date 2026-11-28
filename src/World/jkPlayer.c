@@ -54,6 +54,7 @@ extern int jkSaber_bladeDrawActive;
 int Window_isHiDpi_tmp = 0;
 int Window_isFullscreen_tmp = 0;
 int jkPlayer_fov = 90;
+flex_t jkPlayer_aimZoom = 0.7; // Added (remaster): holding the left trigger narrows the view to this fraction
 int jkPlayer_fovIsVertical = 1;
 int jkPlayer_enableTextureFilter = 0;
 int jkPlayer_enableOrigAspect = 0;
@@ -74,6 +75,18 @@ int jkPlayer_bGlowLights = 0;                               // Added (remaster):
 int jkPlayer_bReflections = 0;                              // Added (remaster)
 flex_t jkPlayer_reflectionStrength = 1.0;                   // Added (remaster)
 int jkPlayer_bHaze = 0;                                     // Added (remaster)
+int jkPlayer_bLensFlares = 0;                               // Added (remaster): streaks, ghosts and halo from bright sources
+flex_t jkPlayer_flareStrength = 0.4;
+flex_t jkPlayer_fixtureBloom = 0.6;                         // Added (remaster): bright light fixtures feed bloom
+int jkPlayer_bVolumetricFog = 0;                            // Added (remaster): fog lit by the baked light volume (sithAtmos)
+flex_t jkPlayer_fogDensity = 0.1;                          // per world unit
+flex_t jkPlayer_fogGain = 1.0;
+flex_t jkPlayer_fogMaxDist = 30.0;
+flex_t jkPlayer_fogNoise = 0.6;
+flex_t jkPlayer_dust = 1.0;                                 // Added (remaster): dust motes in lit air (0 = off)
+int jkPlayer_bSmoke = 1;                                    // Added (remaster): smoke and steam emitters (jkgm/atmos)
+int jkPlayer_fogVolumes = 1;                                // Added (remaster): hand-placed fog volumes (jkgm/atmos)
+flex_t jkPlayer_heightFog = 1.0;                            // Added (remaster): scales each level's height fog preset
 flex_t jkPlayer_hazeDensity = 0.08;                         // Added (remaster): per world unit
 flex_t jkPlayer_hazeStrength = 1.0;                         // Added (remaster)
 int jkPlayer_bLightShafts = 0;                              // Added (remaster)
@@ -82,9 +95,33 @@ int jkPlayer_anisotropy = 8;                                // Added (remaster):
 flex_t jkPlayer_reflectionRoughness = 0.5;                  // Added (remaster)
 int jkPlayer_bSaberGlow = 1;                                 // Added (remaster): procedural glowing blades
 flex_t jkPlayer_saberGlowSize = 1.0;                        // Added (remaster)
+int jkPlayer_bCinematicLight = 0;                          // Added (remaster): key/rim/fill rig on models
+flex_t jkPlayer_cineKey = 1.0;
+flex_t jkPlayer_cineFill = 0.45;
+flex_t jkPlayer_cineRim = 2.0;
+flex_t jkPlayer_cineFloorRim = 3.0;                       // Added (remaster): floor-lit rim on models' lower edges
+flex_t jkPlayer_cineGlow = 0.6;                            // Added (remaster): overbright model light added as glow
+flex_t jkPlayer_cineSat = 1.0;                             // Added (remaster): share of the probe colour in a model's fill and key
+flex_t jkPlayer_cineUnder = 1.0;                          // Added (remaster): floor light on models (light probes)
+int jkPlayer_bLightmaps = 0;                                // Added (remaster): baked light maps (hd/jkgm/lightmaps)
+int jkPlayer_bTerrainSkin = 1;                              // Added (remaster): terrain skin (hd/jkgm/lightmaps/<level>.jkls)
+int jkPlayer_bRain = 1; // Added (remaster): rain on the levels that have it (r_rain)
+flex_t jkPlayer_rain = 1.0; // Added (remaster): rain amount multiplier (r_rainAmount)
+int jkPlayer_bGrass = 1; // Added (remaster): grass blades (r_grass)
+flex_t jkPlayer_grassWind = 1.0; // Added (remaster): how strongly the grass bends in the wind (r_grassWind)
+int jkPlayer_bScreens = 1; // Added (remaster): procedural computer screens and blinking banks (r_screens)
+flex_t jkPlayer_lightmapFill = -1.0;                        // Added (remaster): <0 = the sidecar's own fill
+flex_t jkPlayer_lightmapGain = 1.0;
+flex_t jkPlayer_lightmapMax = 2.5;
+int jkPlayer_bLightProbes = 0;                              // Added (remaster): baked light probes on models (hd/jkgm/lightmaps/*.jklp)
+int jkPlayer_bVolumetricSky = 1;                            // Added (remaster): raymarched cloud sky (sithSky)
+flex_t jkPlayer_skyCoverage = -1.0;                         // Added (remaster): <0 = the level's preset
+flex_t jkPlayer_skySunAzimuth = -999.0;                     // Added (remaster): degrees, <-360 = preset
+flex_t jkPlayer_skySunElevation = -999.0;                   // Added (remaster): degrees, <-90 = preset
 flex_t jkPlayer_saberGlowStrength = 1.0;                    // Added (remaster)
 int jkPlayer_bSaberTrails = 1;                              // Added (remaster): swing trails
 int jkPlayer_bAutoRenderScale = 1;                          // Added (remaster): render scale for huge displays
+int jkPlayer_upscaler = 1;                                  // Added (remaster): 1 = MetalFX upscaling (macOS), render smaller
 int jkPlayer_bHdCutscenes = 1;                              // Added (remaster): play hdvideo/ replacements
 flex_t jkPlayer_gamma = 1.0;
 int jkPlayer_bEnableJkgm = 1;
@@ -232,6 +269,22 @@ void jkPlayer_StartupVars()
     // Atmosphere: distance haze lit by the scene, and light shafts from glowing surfaces.
     // Both need r_perPixelLighting (they use its depth buffer).
     sithCvar_RegisterBool("r_haze",                     0,                          &jkPlayer_bHaze,                    CVARFLAG_LOCAL);
+    // Volumetric fog (atmosphere): replaces the haze where a level has a baked light volume
+    // (tools/blender/volume_bake.py). Needs r_haze too.
+    // Lens flares from everything that blooms, and bright light fixtures (skylights, lamps) feeding
+    // bloom. Need r_enableBloom.
+    sithCvar_RegisterBool("r_lensFlares",               0,                          &jkPlayer_bLensFlares,              CVARFLAG_LOCAL);
+    sithCvar_RegisterFlex("r_flareStrength",            0.4,                        &jkPlayer_flareStrength,            CVARFLAG_LOCAL);
+    sithCvar_RegisterFlex("r_fixtureBloom",             0.6,                        &jkPlayer_fixtureBloom,             CVARFLAG_LOCAL);
+    sithCvar_RegisterBool("r_volumetricFog",            0,                          &jkPlayer_bVolumetricFog,           CVARFLAG_LOCAL);
+    sithCvar_RegisterFlex("r_fogDensity",               0.1,                        &jkPlayer_fogDensity,               CVARFLAG_LOCAL);
+    sithCvar_RegisterFlex("r_fogGain",                  1.0,                        &jkPlayer_fogGain,                  CVARFLAG_LOCAL);
+    sithCvar_RegisterFlex("r_fogMaxDist",               30.0,                       &jkPlayer_fogMaxDist,               CVARFLAG_LOCAL);
+    sithCvar_RegisterFlex("r_fogNoise",                 0.6,                        &jkPlayer_fogNoise,                 CVARFLAG_LOCAL);
+    sithCvar_RegisterFlex("r_dust",                     1.0,                        &jkPlayer_dust,                     CVARFLAG_LOCAL);
+    sithCvar_RegisterBool("r_smoke",                    1,                          &jkPlayer_bSmoke,                   CVARFLAG_LOCAL);
+    sithCvar_RegisterBool("r_fogVolumes",               1,                          &jkPlayer_fogVolumes,               CVARFLAG_LOCAL);
+    sithCvar_RegisterFlex("r_heightFog",                1.0,                        &jkPlayer_heightFog,                CVARFLAG_LOCAL);
     sithCvar_RegisterFlex("r_hazeDensity",              0.08,                       &jkPlayer_hazeDensity,              CVARFLAG_LOCAL);
     sithCvar_RegisterFlex("r_hazeStrength",             1.0,                        &jkPlayer_hazeStrength,             CVARFLAG_LOCAL);
     sithCvar_RegisterBool("r_lightShafts",              0,                          &jkPlayer_bLightShafts,             CVARFLAG_LOCAL);
@@ -245,13 +298,50 @@ void jkPlayer_StartupVars()
     sithCvar_RegisterFlex("r_saberGlowSize",            1.0,                        &jkPlayer_saberGlowSize,            CVARFLAG_LOCAL);
     sithCvar_RegisterFlex("r_saberGlowStrength",        1.0,                        &jkPlayer_saberGlowStrength,        CVARFLAG_LOCAL);
     sithCvar_RegisterBool("r_saberTrails",              1,                          &jkPlayer_bSaberTrails,             CVARFLAG_LOCAL);
+    // Volumetric cloud sky in place of the 1997 sky textures, on levels with a sky preset
+    // (sithSky.c). Needs r_perPixelLighting. Coverage and sun/moon direction can be overridden live.
+    // Characters and props lit like a film: a key light from the upper side of the shot, a rim
+    // light on the silhouette, and the flat ambient turned down to a fill. Needs per-pixel lighting.
+    sithCvar_RegisterBool("r_cinematicLight",           0,                          &jkPlayer_bCinematicLight,          CVARFLAG_LOCAL);
+    sithCvar_RegisterFlex("r_cineKey",                  1.0,                        &jkPlayer_cineKey,                  CVARFLAG_LOCAL);
+    sithCvar_RegisterFlex("r_cineFill",                 0.45,                       &jkPlayer_cineFill,                 CVARFLAG_LOCAL);
+    sithCvar_RegisterFlex("r_cineRim",                  2.0,                        &jkPlayer_cineRim,                  CVARFLAG_LOCAL);
+    sithCvar_RegisterBool("r_volumetricSky",            1,                          &jkPlayer_bVolumetricSky,           CVARFLAG_LOCAL);
+    // Baked light maps (light bake, tools/blender/lightmap_sidecar.py) in place of the 1997
+    // corner light on level faces, where a level has one. Fill adds back that much of the 1997
+    // light (<0 = the level's own setting), gain scales the bake, max caps it (hot spots).
+    // Needs r_perPixelLighting.
+    sithCvar_RegisterBool("r_lightmaps",                0,                          &jkPlayer_bLightmaps,               CVARFLAG_LOCAL);
+    // Terrain skin (tools/lightbake/terrain_skin.py): finer, lumpy rock over the flat terrain
+    // faces, where a level has one. Drawn with the light maps.
+    sithCvar_RegisterBool("r_rain",                     1,                          &jkPlayer_bRain,                    CVARFLAG_LOCAL); // Added (remaster)
+    sithCvar_RegisterFlex("r_rainAmount",               1.0,                        &jkPlayer_rain,                     CVARFLAG_LOCAL); // Added (remaster)
+    sithCvar_RegisterBool("r_grass",                    1,                          &jkPlayer_bGrass,                   CVARFLAG_LOCAL); // Added (remaster)
+    sithCvar_RegisterFlex("r_grassWind",                1.0,                        &jkPlayer_grassWind,                CVARFLAG_LOCAL); // Added (remaster)
+    sithCvar_RegisterBool("r_screens",                  1,                          &jkPlayer_bScreens,                 CVARFLAG_LOCAL); // Added (remaster)
+    sithCvar_RegisterBool("r_terrainSkin",              1,                          &jkPlayer_bTerrainSkin,             CVARFLAG_LOCAL);
+    sithCvar_RegisterFlex("r_lightmapFill",             -1.0,                       &jkPlayer_lightmapFill,             CVARFLAG_LOCAL);
+    sithCvar_RegisterFlex("r_lightmapGain",             1.0,                        &jkPlayer_lightmapGain,             CVARFLAG_LOCAL);
+    sithCvar_RegisterFlex("r_lightmapMax",              2.5,                        &jkPlayer_lightmapMax,              CVARFLAG_LOCAL);
+    // Baked light probes (tools/blender/probe_bake.py): models take their light, in colour and
+    // direction, from the bake around them. Needs r_cinematicLight (it replaces its key and fill).
+    sithCvar_RegisterFlex("r_cineUnder",                1.0,                        &jkPlayer_cineUnder,                CVARFLAG_LOCAL);
+    sithCvar_RegisterFlex("r_cineFloorRim",             3.0,                        &jkPlayer_cineFloorRim,             CVARFLAG_LOCAL);
+    sithCvar_RegisterFlex("r_cineGlow",                 0.6,                        &jkPlayer_cineGlow,                 CVARFLAG_LOCAL);
+    sithCvar_RegisterFlex("r_cineSat",                  1.0,                        &jkPlayer_cineSat,                  CVARFLAG_LOCAL);
+    sithCvar_RegisterBool("r_lightProbes",              0,                          &jkPlayer_bLightProbes,             CVARFLAG_LOCAL);
+    sithCvar_RegisterFlex("r_skyCoverage",              -1.0,                       &jkPlayer_skyCoverage,              CVARFLAG_LOCAL);
+    sithCvar_RegisterFlex("r_skySunAzimuth",            -999.0,                     &jkPlayer_skySunAzimuth,            CVARFLAG_LOCAL);
+    sithCvar_RegisterFlex("r_skySunElevation",          -999.0,                     &jkPlayer_skySunElevation,          CVARFLAG_LOCAL);
     // Very large displays (over ~14 megapixels) render the 3D scene scaled down to that budget.
     sithCvar_RegisterBool("r_autoRenderScale",          1,                          &jkPlayer_bAutoRenderScale,         CVARFLAG_LOCAL);
+    sithCvar_RegisterInt("r_upscaler",                  1,                          &jkPlayer_upscaler,                 CVARFLAG_LOCAL);
     // Play HD replacement cutscenes from hdvideo/<name>.mov|mp4|m4v when they exist (macOS).
     sithCvar_RegisterBool("r_hdCutscenes",              1,                          &jkPlayer_bHdCutscenes,             CVARFLAG_LOCAL);
     sithCvar_RegisterFlex("r_gamma",                    1.0,                        &jkPlayer_gamma,                    CVARFLAG_LOCAL);
     sithCvar_RegisterBool("r_bEnableJkgm",              1,                          &jkPlayer_bEnableJkgm,              CVARFLAG_LOCAL|CVARFLAG_READONLY);
     sithCvar_RegisterBool("r_bEnableTexturePrecache",   1,                          &jkPlayer_bEnableTexturePrecache,   CVARFLAG_LOCAL|CVARFLAG_READONLY);
+    sithCvar_RegisterFlex("g_aimZoom",                 0.7,                        &jkPlayer_aimZoom,                  CVARFLAG_LOCAL); // Added (remaster)
     sithCvar_RegisterBool("g_bKeepCorpses",             0,                          &jkPlayer_bKeepCorpses,             CVARFLAG_LOCAL);
     sithCvar_RegisterBool("menu_bFastMissionText",      FAST_MISSION_TEXT_DEFAULT,  &jkPlayer_bFastMissionText,         CVARFLAG_LOCAL);
     sithCvar_RegisterBool("g_bUseOldPlayerPhysics",     0,                          &jkPlayer_bUseOldPlayerPhysics,     CVARFLAG_LOCAL);
@@ -295,6 +385,8 @@ static const jkPlayerPresetEntry jkPlayer_aRemasterPreset[] = {
     {"r_reflectionStrength", "1",   "1"},
     {"r_reflectionRoughness","0.5", "0.5"},
     {"r_haze",               "1",   "0"},
+    {"r_volumetricFog",      "1",   "0"},   // only levels with a baked light volume change
+    {"r_lensFlares",         "1",   "0"},
     {"r_hazeDensity",        "0.08","0.08"},
     {"r_hazeStrength",       "1",   "1"},
     {"r_lightShafts",        "1",   "0"},
@@ -306,6 +398,9 @@ static const jkPlayerPresetEntry jkPlayer_aRemasterPreset[] = {
     {"r_gradeExposure",      "1",   "1"},
     {"r_enableBloom",        "1",   "0"},
     {"r_enableSSAO",         "1",   "0"},
+    {"r_cinematicLight",     "1",   "0"},
+    {"r_lightmaps",          "1",   "0"},   // only levels with a baked light map change
+    {"r_lightProbes",        "1",   "0"},   // only levels with baked probes change
 };
 
 int jkPlayer_ApplyRemasterPreset(int bOn)
@@ -726,6 +821,8 @@ void jkPlayer_WriteConf(char16_t *name)
         stdJSON_SaveFloat(ext_fpath, "saberglowsize", jkPlayer_saberGlowSize);
         stdJSON_SaveFloat(ext_fpath, "saberglowstrength", jkPlayer_saberGlowStrength);
         stdJSON_SaveBool(ext_fpath, "sabertrails", jkPlayer_bSaberTrails);
+        stdJSON_SaveBool(ext_fpath, "volumetricsky", jkPlayer_bVolumetricSky);
+        stdJSON_SaveBool(ext_fpath, "cinematiclight", jkPlayer_bCinematicLight);
         stdJSON_SaveBool(ext_fpath, "autorenderscale", jkPlayer_bAutoRenderScale);
         stdJSON_SaveInt(ext_fpath, "enablessao", jkPlayer_enableSSAO);
         stdJSON_SaveFloat(ext_fpath, "gamma", jkPlayer_gamma);
@@ -891,10 +988,12 @@ int jkPlayer_ReadConf(char16_t *name)
 #ifdef TARGET_RETRO_HOMEBREW
         sithControl_DefaultInit();
 #endif
-#if defined(TARGET_IOS) || defined(TARGET_ANDROID)
+#if !defined(TARGET_RETRO_HOMEBREW)
         // Added: ReadConf above wiped every binding and restored only the
         // key/button ones, so the on-screen pad's sticks would be left unbound.
         // Narrower than the RETRO hack: it keeps the profile's own key binds.
+        // Added (remaster): on desktop too, or a gamepad's sticks are dead once a
+        // profile is loaded (axis binds are never saved, so nothing is lost).
         sithControl_RestoreAxisBindings();
 #endif
         if ( stdConffile_ReadArgs() )
@@ -955,6 +1054,8 @@ int jkPlayer_ReadConf(char16_t *name)
         jkPlayer_saberGlowSize = stdJSON_GetFloat(ext_fpath, "saberglowsize", jkPlayer_saberGlowSize);
         jkPlayer_saberGlowStrength = stdJSON_GetFloat(ext_fpath, "saberglowstrength", jkPlayer_saberGlowStrength);
         jkPlayer_bSaberTrails = stdJSON_GetBool(ext_fpath, "sabertrails", jkPlayer_bSaberTrails);
+        jkPlayer_bVolumetricSky = stdJSON_GetBool(ext_fpath, "volumetricsky", jkPlayer_bVolumetricSky);
+        jkPlayer_bCinematicLight = stdJSON_GetBool(ext_fpath, "cinematiclight", jkPlayer_bCinematicLight);
         jkPlayer_bAutoRenderScale = stdJSON_GetBool(ext_fpath, "autorenderscale", jkPlayer_bAutoRenderScale);
         jkPlayer_enableSSAO = stdJSON_GetInt(ext_fpath, "enablessao", jkPlayer_enableSSAO);
         jkPlayer_gamma = stdJSON_GetFloat(ext_fpath, "gamma", jkPlayer_gamma);

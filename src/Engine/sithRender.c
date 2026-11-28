@@ -24,7 +24,8 @@
 #include "Primitives/rdModel3.h"
 #include "Primitives/rdPrimit3.h"
 #include "World/jkPlayer.h"
-#include "Engine/sithGlowLights.h" // Added (remaster)
+#include "Engine/sithGlowLights.h"
+#include "Engine/sithLightProbes.h" // Added (remaster)
 #include "Gameplay/sithPlayer.h"
 #include "World/sithSector.h"
 #include "World/sithWorld.h"
@@ -34,6 +35,8 @@
 #include "Platform/std3D.h"
 #include "Primitives/rdMath.h"
 #include "stdPlatform.h"
+#include "Engine/sithSky.h" // Added (remaster)
+#define RD_PROC_FLAG_SKY 0x10000000u // Added (remaster): volumetric sky surface (rdCache, std3D)
 
 #if defined(TARGET_TWL)
 #include <nds.h>
@@ -2276,6 +2279,10 @@ void sithRender_RenderSectors()
                 procEntry->material = v58;
                 v59 = procEntry->geometryMode;
                 procEntry->light_flags = 0;
+                procEntry->lightmapSurface = (int32_t)(v65 - sithWorld_g_pCurrentWorld->surfaces); // Added (remaster): baked light maps
+                // Added (remaster): volumetric sky replaces this level's sky texture (sithSky).
+                if (UNLIKELY(sithSky_GetActive()) && ((flags & (SITH_SURFACE_HORIZON_SKY | SITH_SURFACE_CEILING_SKY)) || sithSky_IsSkyMaterial(v58)))
+                    procEntry->light_flags |= RD_PROC_FLAG_SKY;
                 procEntry->type = v57;
                 rend_flags = 1;
                 if ( v59 >= 4 )
@@ -2510,6 +2517,9 @@ void sithRender_RenderSectors()
                     v20->material = v65->surfaceInfo.face.material;
                     v38 = v20->geometryMode;
                     v20->light_flags = 0;
+                    v20->lightmapSurface = (int32_t)(v65 - sithWorld_g_pCurrentWorld->surfaces); // Added (remaster): baked light maps
+                    if (UNLIKELY(sithSky_GetActive()) && sithSky_IsSkyMaterial(v20->material)) // Added (remaster): sky texture on an ordinary face
+                        v20->light_flags |= RD_PROC_FLAG_SKY;
                     v20->type = v65->surfaceInfo.face.type;
                     v39 = 1;
                     if ( v38 >= 4 )
@@ -3160,7 +3170,9 @@ int sithRender_RenderThing(SithThing *pThing)
     }
 #endif
 
+    sithLightProbes_pThingSector = pThing->sector; // Added (remaster): light probes
     ret = rdThing_Draw(&pThing->renderData, &pThing->orient);
+    sithLightProbes_pThingSector = NULL;
     rdVector_Zero3(&pThing->orient.scale);
     if (sithRender_pExtraThingRenderFunc && (pThing->flags & SITH_TF_RENDERWEAPON)) {
         sithRender_pExtraThingRenderFunc(pThing);

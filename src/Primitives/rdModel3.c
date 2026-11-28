@@ -1,4 +1,5 @@
 #include "rdModel3.h"
+#include <math.h> // Added (remaster): sqrtf
 #include "World/jkPlayer.h" // Added (remaster): r_perPixelLighting
 
 // Added: on TWL, the big cold model payload arrays (aVertices/UVs/normals/faces/
@@ -27,6 +28,9 @@
 #include "Engine/rdColormap.h"
 #include "Primitives/rdPrimit3.h"
 #include "Primitives/rdDebug.h"
+void rdModel3_CinematicLight(rdMesh* pMesh, rdMatrix34* pMatInv, rdMatrix34* pOrient); // Added (remaster)
+#include "Engine/sithGlowLights.h"
+#include "Engine/sithLightProbes.h" // Added (remaster)
 
 model3Loader_t rdModel3_RegisterLoader(model3Loader_t pfFunc)
 {
@@ -1865,6 +1869,7 @@ void rdModel3_DrawMesh(rdMesh *pMesh, rdMatrix34 *orient)
             pCurMesh->vertices_unk,
             pCurMesh->numVertices,
             rdCamera_g_pCurCamera->attenuationMin);
+        rdModel3_CinematicLight(pCurMesh, &matInv, orient); // Added (remaster)
     }
     else if (rdModel3_lightingMode == RD_LIGHTMODE_6_UNK) // MOTS added
     {
@@ -1914,6 +1919,217 @@ void rdModel3_DrawMesh(rdMesh *pMesh, rdMatrix34 *orient)
 }
 
 // MOTS altered (RGB aLights)
+// Added (remaster): cinematic light on models (r_cinematicLight, needs per-pixel lighting).
+// Per vertex, with the mesh's smooth normals: the flat ambient becomes a fill, a key light
+// comes from the upper right of the shot (fixed relative to the camera, a little in front of
+// the subject), and a rim lights edges turning away from the camera. Model faces then skip
+// the ambient floor (rdModel3_DrawFace), so the shadow side can actually go dark.
+int rdModel3_bCinematicMesh = 0;
+int rdModel3_bProbeRGB = 0;   // the current mesh's vertex light is in colour (rdModel3_aProbeR/G/B)
+static flex_t* rdModel3_aProbeRGB = NULL;
+static int rdModel3_probeRGBCap = 0;
+
+// Light probes (sithLightProbes): the cinematic rig with the baked light around the model.
+//   fill: the probe light from the side each vertex faces (colour and direction from the bake),
+//   key:  the probes' brightest direction, mixed with the screen-side key so there's always a lit
+//         and a shadow side, in the colour of the light from that direction,
+//   rim:  light from behind the model (as seen from the camera) on the silhouette, in its colour.
+//   under: light the floor throws up (r_cineUnder), wrapped onto sideways faces, strongest low,
+//          plus a hard floor-coloured rim on the lower silhouette (r_cineFloorRim) that can glow.
+// Each vertex mixes the floor-level and chest-height probes by its own height, so legs pick up
+// the light of floor strips and pools. Dynamic lights (sabers, blasters, the headlight) still add
+// in on top, from the 1997 vertex light.
+static float rdModel3_Luma(const float* c) { return 0.2126f * c[0] + 0.7152f * c[1] + 0.0722f * c[2]; }
+
+static void rdModel3_ProbeLight(rdMesh* pMesh, rdMatrix34* pMatInv, rdMatrix34* pOrient, const sithLightProbeSample* pS, const rdVector3* pScreenKey)
+{
+    const rdMatrix34* cam = &rdCamera_g_camMatrix;
+    int nv = pMesh->numVertices;
+    if (nv * 3 > rdModel3_probeRGBCap)
+    {
+        flex_t* p = (flex_t*)realloc(rdModel3_aProbeRGB, sizeof(flex_t) * nv * 3);
+        if (!p) return;
+        rdModel3_aProbeRGB = p;
+        rdModel3_probeRGBCap = nv * 3;
+    }
+    flex_t gain = jkPlayer_lightmapGain, cap = jkPlayer_lightmapMax;
+    // Fill floor like the light maps': never darker than a share of the 1997 sector light.
+    flex_t amb = rdCamera_g_pCurCamera->ambientLight;
+    flex_t floorL = amb * (jkPlayer_lightmapFill >= 0 ? jkPlayer_lightmapFill : 0.35f) * 0.5f;
+
+    // Key direction: where the chest-height probes say most light comes from.
+    float lum[6];
+    for (int f = 0; f < 6; f++)
+        lum[f] = rdModel3_Luma(pS->high[f]);
+    rdVector3 grad = {lum[0] - lum[1], lum[2] - lum[3], lum[4] - lum[5]};
+    float avg = (lum[0] + lum[1] + lum[2] + lum[3] + lum[4] + lum[5]) / 6.0f;
+    float glen = rdVector_Len3(&grad);
+    rdVector3 keyW = *pScreenKey;
+    rdVector_Normalize3Acc(&keyW);
+    float dirW = avg > 1e-5f ? glen / (glen + avg) : 0.0f;   // 0 = even light, ->1 = one strong side
+    if (glen > 1e-6f)
+    {
+        rdVector_Scale3Acc(&grad, 1.0f / glen);
+        float wk = 0.35f + 0.5f * dirW;
+        keyW.x = keyW.x * (1 - wk) + grad.x * wk;
+        keyW.y = keyW.y * (1 - wk) + grad.y * wk;
+        keyW.z = keyW.z * (1 - wk) + grad.z * wk;
+        rdVector_Normalize3Acc(&keyW);
+    }
+    // Rim: light arriving from behind the model, i.e. travelling towards the camera.
+    rdVector3 back;
+    rdVector_Sub3(&back, &pOrient->scale, &cam->scale);
+    rdVector_Normalize3Acc(&back);
+
+    rdVector3 camL, keyLoc;
+    rdMatrix_TransformPoint34(&camL, &cam->scale, pMatInv);
+    rdMatrix_TransformVector34(&keyLoc, &keyW, pMatInv);
+    rdVector_Normalize3Acc(&keyLoc);
+    flex_t fill = jkPlayer_cineFill, keyS = jkPlayer_cineKey, rimS = jkPlayer_cineRim * 0.8f;
+    float zLow = pS->zLow, zSpan = pS->zHigh - pS->zLow;
+    for (int i = 0; i < nv; i++)
+    {
+        const rdVector3* n = &pMesh->vertexNormals[i];
+        rdVector3 nW, v, pW;
+        rdMatrix_TransformVector34(&nW, n, pOrient);
+        rdMatrix_TransformPoint34(&pW, &pMesh->aVertices[i], pOrient);
+        // This vertex's probe: floor layer at the feet, chest layer from chest height up.
+        float t = (pW.z - zLow) / zSpan;
+        if (t < 0) t = 0;
+        if (t > 1) t = 1;
+        float cube[6][3];
+        for (int f = 0; f < 6; f++)
+            for (int c = 0; c < 3; c++)
+                cube[f][c] = pS->low[f][c] + (pS->high[f][c] - pS->low[f][c]) * t;
+        float pc[3], keyC[3], rimC[3];
+        sithLightProbes_Eval(cube, &nW, pc);
+        sithLightProbes_Eval(cube, &keyW, keyC);
+        // Fill and key keep only part of the probes' colour (r_cineSat), so a red-lit room leaves
+        // the body its own colours; the rim and floor light carry the full colour on the edges.
+        {
+            float lp = rdModel3_Luma(pc), lk = rdModel3_Luma(keyC), sat = jkPlayer_cineSat;
+            for (int c = 0; c < 3; c++)
+            {
+                pc[c] = lp + (pc[c] - lp) * sat;
+                keyC[c] = lk + (keyC[c] - lk) * sat;
+            }
+        }
+        sithLightProbes_Eval(cube, &back, rimC);
+        // Keep a rim even in flat light (a quarter of the key), tinted by what's behind.
+        float rimL = rdModel3_Luma(rimC), keyLu = rdModel3_Luma(keyC);
+        if (rimL < 0.25f * keyLu && rimL > 1e-5f)
+            for (int c = 0; c < 3; c++) rimC[c] *= 0.25f * keyLu / rimL;
+        else if (rimL <= 1e-5f)
+            for (int c = 0; c < 3; c++) rimC[c] = 0.25f * keyC[c];
+
+        rdVector_Sub3(&v, &camL, &pMesh->aVertices[i]);
+        rdVector_Normalize3Acc(&v);
+        flex_t key = rdVector_Dot3(n, &keyLoc);
+        if (key < 0) key = 0;
+        flex_t ndv = rdVector_Dot3(n, &v);
+        if (ndv < 0) ndv = 0;
+        if (ndv > 1) ndv = 1;
+        flex_t rim = (1 - ndv) * (1 - ndv) * (1 - ndv);
+        // Under light: what the floor throws up (floor strips, pools) wraps round onto sideways
+        // faces too, strongest at the shins and fading up the body.
+        // Floor effects fade over a character's height above the floor (0.25 units), so a
+        // shuttle hanging overhead doesn't catch them.
+        float hf = 1.0f - (pW.z - zLow) / 0.25f;
+        if (hf < 0) hf = 0;
+        if (hf > 1) hf = 1;
+        float wrapU = (1.0f - nW.z) * 0.5f;
+        flex_t under = wrapU * wrapU * hf * hf * jkPlayer_cineUnder;
+        // Floor rim: the silhouette's lower edges catch the floor light hard (a red edge along
+        // the boots); past full brightness it glows (rdCache passes the excess to the shader).
+        flex_t floorRim = rim * hf * jkPlayer_cineFloorRim;
+        flex_t dyn = pMesh->vertices_unk[i] - amb;   // dynamic lights on top of the sector light
+        if (dyn < 0) dyn = 0;
+        flex_t sum = 0;
+        for (int c = 0; c < 3; c++)
+        {
+            // The body's own light (fill, key) stops at full brightness, so a model under a
+            // skylight doesn't wash out; only the edges (rims, floor light) go past it and glow.
+            flex_t body = gain * (pc[c] * fill + keyC[c] * keyS * key * key) + dyn;
+            if (body > 1.0f) body = 1.0f;
+            // The back-light rim is a thin edge (rim^1.5) topping out at 0.35: under a white
+            // skylight a wider, brighter one made characters look like they glow. The floor
+            // light can go past full brightness and glow (strips under the feet).
+            flex_t rimL = gain * rimC[c] * rimS * rim * sqrtf(rim);
+            if (rimL > 0.35f) rimL = 0.35f;
+            flex_t l = body + rimL + gain * cube[5][c] * (under + floorRim);
+            if (l < floorL) l = floorL;
+            if (l > cap) l = cap;
+            rdModel3_aProbeRGB[c * nv + i] = l;
+            sum += l;
+        }
+        // The RGB face path adds vertices_unk on top of the colour (MOTS dynamic light); dyn is
+        // already in the colour above, so zero it.
+        pMesh->vertices_unk[i] = 0;
+        (void)sum;
+    }
+    pMesh->paRedIntensities = rdModel3_aProbeRGB;
+    pMesh->paGreenIntensities = rdModel3_aProbeRGB + nv;
+    pMesh->paBlueIntensities = rdModel3_aProbeRGB + 2 * nv;
+    rdModel3_bProbeRGB = 1;
+}
+
+void rdModel3_CinematicLight(rdMesh* pMesh, rdMatrix34* pMatInv, rdMatrix34* pOrient)
+{
+    rdModel3_bCinematicMesh = 0;
+    rdModel3_bProbeRGB = 0;
+    if (!jkPlayer_bCinematicLight || !jkPlayer_bPerPixelLighting || !pMesh->vertexNormals || !rdCamera_g_pCurCamera)
+        return;
+    const rdMatrix34* cam = &rdCamera_g_camMatrix;
+    rdVector3 keyW, keyL, camL;
+    keyW.x = 0.62f * cam->rvec.x - 0.38f * cam->lvec.x + 0.69f * cam->uvec.x;
+    keyW.y = 0.62f * cam->rvec.y - 0.38f * cam->lvec.y + 0.69f * cam->uvec.y;
+    keyW.z = 0.62f * cam->rvec.z - 0.38f * cam->lvec.z + 0.69f * cam->uvec.z;
+    // Aim the key at the strongest nearby glowing source when one dominates (a lamp, a strip),
+    // keeping some of the screen-side key so the subject always has a lit and a shadow side.
+    if (pOrient)
+    {
+        rdVector3 toLight;
+        float w = sithGlowLights_Strongest(&pOrient->scale, &toLight) * 0.8f;
+        if (w > 0.0f)
+        {
+            rdVector_Normalize3Acc(&keyW);
+            keyW.x = keyW.x * (1.0f - w) + toLight.x * w;
+            keyW.y = keyW.y * (1.0f - w) + toLight.y * w;
+            keyW.z = keyW.z * (1.0f - w) + toLight.z * w;
+        }
+    }
+    // Light probes: the baked light around the model, in colour and direction.
+    sithLightProbeSample probe;
+    if (pOrient && sithLightProbes_Sample(&pOrient->scale, sithLightProbes_pThingSector, &probe))
+    {
+        rdModel3_ProbeLight(pMesh, pMatInv, pOrient, &probe, &keyW);
+        rdModel3_bCinematicMesh = 1;
+        return;
+    }
+    rdMatrix_TransformVector34(&keyL, &keyW, pMatInv);
+    rdVector_Normalize3Acc(&keyL);
+    rdMatrix_TransformPoint34(&camL, &cam->scale, pMatInv);
+    flex_t amb = rdCamera_g_pCurCamera->ambientLight;
+    flex_t fill = jkPlayer_cineFill, keyS = jkPlayer_cineKey * 1.3f, rimS = jkPlayer_cineRim * 0.8f;
+    for (int i = 0; i < pMesh->numVertices; i++)
+    {
+        const rdVector3* n = &pMesh->vertexNormals[i];
+        rdVector3 v;
+        rdVector_Sub3(&v, &camL, &pMesh->aVertices[i]);
+        rdVector_Normalize3Acc(&v);
+        flex_t base = pMesh->vertices_unk[i] > amb ? pMesh->vertices_unk[i] : amb;
+        flex_t key = rdVector_Dot3(n, &keyL);
+        if (key < 0) key = 0;
+        flex_t ndv = rdVector_Dot3(n, &v);
+        if (ndv < 0) ndv = 0;
+        if (ndv > 1) ndv = 1;
+        flex_t rim = (1 - ndv) * (1 - ndv) * (1 - ndv);
+        flex_t lit = base * (fill + keyS * key) + rimS * rim * (base > 0.25f ? base : 0.25f);
+        pMesh->vertices_unk[i] = lit;
+    }
+    rdModel3_bCinematicMesh = 1;
+}
+
 int rdModel3_DrawFace(rdFace *pFace, int lightFlags)
 {
     rdProcEntry *procEntry;
@@ -1965,7 +2181,10 @@ int rdModel3_DrawFace(rdFace *pFace, int lightFlags)
     vertexSrc.vertexUVIdx = pFace->vertexUVIdx;
 
     // MOTS added: RGB
-    if ((rdGetVertexColorMode() == 0) || (procEntry->lightingMode == RD_LIGHTMODE_DIFFUSE)) {
+    // Added (remaster): light-probe meshes take the RGB path for smooth-shaded faces.
+    int probeRGB = rdModel3_bProbeRGB && rdGetVertexColorMode() == 0 && lightingMode == RD_LIGHTMODE_GOURAUD && pCurMesh->paRedIntensities;
+    procEntry->rgbLight = probeRGB;
+    if (((rdGetVertexColorMode() == 0) && !probeRGB) || (procEntry->lightingMode == RD_LIGHTMODE_DIFFUSE)) {
         if (meshFrustumCull != SPHERE_FULLY_INSIDE)
             rdPrimit3_ClipFace(rdCamera_g_pCurCamera->pClipFrustum, geometryMode, lightingMode, textureMode, &vertexSrc, &vertexDst, &pFace->texVertOffset);
         else
@@ -2019,6 +2238,8 @@ int rdModel3_DrawFace(rdFace *pFace, int lightFlags)
         procEntry->ambientLight = rdCamera_g_pCurCamera->ambientLight;
     else
         procEntry->ambientLight = 0.0;
+    if (rdModel3_bCinematicMesh && procEntry->lightingMode == RD_LIGHTMODE_GOURAUD)
+        procEntry->ambientLight = 0.0; // Added (remaster): cinematic light already includes the fill
 
     int isIdentityMap = (rdColormap_pCurMap == rdColormap_pIdentityMap);
     procEntry->wallCel = pFace->wallCel;
@@ -2095,7 +2316,7 @@ int rdModel3_DrawFace(rdFace *pFace, int lightFlags)
     if ( procEntry->lightingMode >= 3 )
         flags |= 4u;
 
-    procEntry->light_flags = lightFlags;
+    procEntry->light_flags = lightFlags | 0x08000000u; // Added (remaster): model face (cinematic key/rim light)
     procEntry->type = pFace->type;
     procEntry->extralight = pFace->extraLight;
     procEntry->material = pFace->material;

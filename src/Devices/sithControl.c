@@ -861,7 +861,7 @@ void sithControl_FinishRead()
     stdControl_FinishRead();
 }
 
-flex_t sithControl_GetKeyAsAxisNormalized(int axisId)
+static flex_t sithControl_GetKeyAsAxisNormalized_Raw(int axisId)
 {
     uint32_t v1; // ebp
     stdControlKeyInfoEntry *entryIter; // esi
@@ -929,7 +929,7 @@ LABEL_23:
     return v6;
 }
 
-flex_t sithControl_GetKeyAsAxis(int axisId)
+static flex_t sithControl_GetKeyAsAxis_Raw(int axisId)
 {
     uint32_t v1; // ebp
     stdControlKeyInfoEntry *v2; // esi
@@ -981,7 +981,7 @@ LABEL_18:
     return v6;
 }
 
-flex_t sithControl_GetAxis(int axisId)
+static flex_t sithControl_GetAxis_Raw(int axisId)
 {
     stdControlKeyInfoEntry *v1; // edi
     stdControlKeyInfoEntry *v2; // esi
@@ -1018,6 +1018,19 @@ flex_t sithControl_GetAxis(int axisId)
     }
     return v7;
 }
+
+// Added (remaster): while the aim zoom is in (sithCamera_AimZoom), turning and looking up/down
+// slow by the same fraction as the view narrows, so the world moves across the screen at the
+// usual speed and aiming gets finer (as in modern shooters).
+static flex_t sithControl_AimLookScale(int axisId, flex_t v)
+{
+    if (axisId == INPUT_FUNC_TURN || axisId == INPUT_FUNC_PITCH)
+        return v * sithCamera_aimZoomLook;
+    return v;
+}
+flex_t sithControl_GetKeyAsAxisNormalized(int axisId) { return sithControl_AimLookScale(axisId, sithControl_GetKeyAsAxisNormalized_Raw(axisId)); }
+flex_t sithControl_GetKeyAsAxis(int axisId) { return sithControl_AimLookScale(axisId, sithControl_GetKeyAsAxis_Raw(axisId)); }
+flex_t sithControl_GetAxis(int axisId) { return sithControl_AimLookScale(axisId, sithControl_GetAxis_Raw(axisId)); }
 
 void sithControl_RegisterControlCallback(sithControl_handler_t pfCallback)
 {

@@ -27,6 +27,7 @@ struct U {
     float4 u_pplScreen;
     int u_surfFx;
     float u_time;
+    float4 u_grass;
     int tex_mode;
     int blend_mode;
     float3 colorEffects_tint;
@@ -83,6 +84,7 @@ struct VIn {
     float v_invz [[attribute(5)]];
     float v_lmSurf [[attribute(7)]];
     float v_glow [[attribute(6)]];
+    float4 v_normal [[attribute(4)]];
 };
 struct V2F {
     float4 gl_Position [[position]];
@@ -115,6 +117,7 @@ struct FOut {
 #define u_pplScreen (gfxU->u_pplScreen)
 #define u_surfFx (gfxU->u_surfFx)
 #define u_time (gfxU->u_time)
+#define u_grass (gfxU->u_grass)
 #define tex_mode (gfxU->tex_mode)
 #define blend_mode (gfxU->blend_mode)
 #define colorEffects_tint (gfxU->colorEffects_tint)
@@ -172,6 +175,7 @@ struct VCtx {
     float v_invz;
     float v_lmSurf;
     float v_glow;
+    float4 v_normal;
     float4 f_color;
     float f_light;
     float2 f_uv;
@@ -210,6 +214,25 @@ void run()
         float3 wp = coord3d;
         
         if (u_worldSpace == 1 && u_surfFx == 1) { float2 sl; wp.z += waterSwell(wp.xy, u_time, sl) * v_uv.x; }
+        
+        
+        
+        
+        
+        if (u_worldSpace == 3) {
+            float hf = v_invz, rank = v_normal.w;
+            float dist = length(coord3d - u_skinCam);
+            float t = clamp((u_grass.y - dist) / (u_grass.y - u_grass.x), 0.0, 1.0);
+            float lod = t * t * (3.0 - 2.0 * t) * 1.15;
+            float s = 1.0 - smoothstep(lod - 0.15, lod, rank);
+            float2 wdir = normalize(float2(1.0, 0.35));
+            float along = dot(coord3d.xy, wdir);
+            float gust = 0.5 + 0.5 * sin(along * 30.0 - u_time * 1.6);
+            gust *= 0.55 + 0.45 * sin(dot(coord3d.xy, float2(-0.35, 1.0)) * 11.0 - u_time * 0.7 + 1.3);
+            float flutter = sin(u_time * 4.3 + rank * 41.0) * 0.18 + sin(u_time * 7.1 + rank * 17.0) * 0.08;
+            float bend = u_grass.z * (0.15 + 0.85 * gust + flutter) * 0.006 * hf * hf;   
+            wp = coord3d + (v_normal.xyz + float3(wdir * bend, -0.45 * abs(bend))) * s;
+        }
         float3 d = wp - u_skinCam;
         float3 c = d.x * u_skyWX + d.y * u_skyWY + d.z * u_skyWZ;   
         
@@ -236,6 +259,7 @@ void run()
     f_lmSurf = v_lmSurf;
     f_glow = v_glow;
     f_rockN = float3(0.0);
+    if (u_worldSpace == 3) f_rockN = float3(v_invz, v_normal.w, 0.0);   
     if (u_worldSpace == 2) {   
         f_rockN = v_invz * u_skyWX + v_glow * u_skyWY + v_lmSurf * u_skyWZ;
         f_lmSurf = 0.0;
@@ -255,6 +279,7 @@ void run()
 #undef u_pplScreen
 #undef u_surfFx
 #undef u_time
+#undef u_grass
 #undef tex_mode
 #undef blend_mode
 #undef colorEffects_tint
@@ -314,6 +339,7 @@ vertex V2F vmain(VIn in [[stage_in]], constant U& u [[buffer(1)]])
     c.v_invz = in.v_invz;
     c.v_lmSurf = in.v_lmSurf;
     c.v_glow = in.v_glow;
+    c.v_normal = in.v_normal;
     c.f_color = float4(0);
     c.f_light = float(0);
     c.f_uv = float2(0);
@@ -350,6 +376,7 @@ vertex V2F vmain(VIn in [[stage_in]], constant U& u [[buffer(1)]])
 #define u_pplScreen (gfxU->u_pplScreen)
 #define u_surfFx (gfxU->u_surfFx)
 #define u_time (gfxU->u_time)
+#define u_grass (gfxU->u_grass)
 #define tex_mode (gfxU->tex_mode)
 #define blend_mode (gfxU->blend_mode)
 #define colorEffects_tint (gfxU->colorEffects_tint)
@@ -956,6 +983,7 @@ void run()
     float3 ppl_N = normalize(cross(dfdx(ppl_P), GFX_DFDY(ppl_P)));
     float3 ppl_spec = float3(0.0);
     if (u_worldSpace == 2 && dot(f_rockN, f_rockN) > 1e-8) ppl_N = normalize(f_rockN); 
+    if (u_worldSpace == 3) ppl_N = normalize(u_skyWZ); 
     if (dot(ppl_N, -ppl_P) < 0.0) ppl_N = -ppl_N;
     
     
@@ -968,7 +996,7 @@ void run()
     
     float2 uvp = f_uv;
     float2 duvx = dfdx(f_uv), duvy = GFX_DFDY(f_uv);
-    if (displacement_factor > 0.0 && u_ppl != 0 && INVZ > 0.0 && u_surfFx != 1) 
+    if (displacement_factor > 0.0 && u_ppl != 0 && INVZ > 0.0 && u_surfFx != 1 && u_worldSpace != 3) 
     {
         float3 dp1 = dfdx(ppl_P), dp2 = GFX_DFDY(ppl_P);
         float3 dp2perp = cross(dp2, ppl_N), dp1perp = cross(ppl_N, dp1);
@@ -1010,7 +1038,7 @@ void run()
     float mat_rough = clamp(mat_orm.g * (1.0 - 0.6 * clamp(u_pplWetness, 0.0, 1.0)), 0.04, 1.0);
     
     
-    if (u_hasNormal != 0)
+    if (u_hasNormal != 0 && u_worldSpace != 3) 
     {
         float3 tn = texNormal.sample(texNormalS, uvp).xyz * 2.0 - 1.0;
         float3 dp1 = dfdx(ppl_P), dp2 = GFX_DFDY(ppl_P);
@@ -1147,6 +1175,17 @@ void run()
         vertex_color.a = 1.0;
     }
 
+    
+    
+    if (u_worldSpace == 3)
+    {
+        float gh = fract(sin(f_rockN.y * 91.7 + 3.1) * 43758.5453);
+        float3 bladeCol = mix(float3(0.13, 0.26, 0.06), float3(0.40, 0.50, 0.16), gh);
+        sampled_color.rgb = mix(bladeCol, sampled_color.rgb, 0.3);
+        mat_rough = 0.9;      
+        mat_metal = 0.0;
+    }
+
     float4 main_color = (sampled_color * vertex_color);
     float4 effectAdd_color = float4(colorEffects_add.r, colorEffects_add.g, colorEffects_add.b, 0.0);
     
@@ -1279,6 +1318,10 @@ if (saberRgbEnabled != 0)
     
     
     
+    
+    
+    if (u_worldSpace == 3) main_color.rgb *= mix(0.55, 1.2, clamp(f_rockN.x, 0.0, 1.0));
+
     float scrLines = uvp.y * 256.0;                          
     float scrLineW = fwidth(scrLines);                       
     if ((u_surfFx == 2 || u_surfFx == 3) && u_ppl != 0 && INVZ > 0.0)
@@ -1416,6 +1459,19 @@ fragColorEmiss = finalEmiss;
     
     
     
+    
+    if (u_worldSpace == 3)
+    {
+        if (any(isnan(fragColor)) || any(isinf(fragColor))) fragColor = float4(0.0, 0.0, 0.0, 1.0);
+        if (any(isnan(fragColorEmiss)) || any(isinf(fragColorEmiss))) fragColorEmiss = float4(0.0);
+        if (any(isnan(fragColorPos)) || any(isinf(fragColorPos))) fragColorPos = float4(0.0);
+        if (any(isnan(fragColorNormal)) || any(isinf(fragColorNormal))) fragColorNormal = float4(0.0);
+        if (any(isnan(fragColorSSR)) || any(isinf(fragColorSSR))) fragColorSSR = float4(0.0);
+        if (any(isnan(fragColorMat)) || any(isinf(fragColorMat))) fragColorMat = float4(0.0);
+    }
+    
+    
+    
 }
 
 };
@@ -1430,6 +1486,7 @@ fragColorEmiss = finalEmiss;
 #undef u_pplScreen
 #undef u_surfFx
 #undef u_time
+#undef u_grass
 #undef tex_mode
 #undef blend_mode
 #undef colorEffects_tint

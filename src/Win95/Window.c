@@ -1672,7 +1672,11 @@ static void Window_DevCaptureTick(void)
 
     // Give the PNG writer thread time to finish, then quit without touching player settings.
     // (bigger windows take longer to compress: ~1 s per 4 megapixels on top of 3 s)
-    if (state == 3 && now - tMark > 3000000000ull + (uint64_t)Window_xSize * Window_ySize * 250ull) {
+    // (CAPTURE_SEQ also wrote every timed frame on its own thread: give those about 60 ms each.)
+    static int bSeqWait = -1;
+    if (bSeqWait < 0) { const char* e = getenv("OPENJKDF2_CAPTURE_SEQ"); bSeqWait = (e && e[0] == '1'); }
+    uint64_t seqWaitNs = bSeqWait ? (uint64_t)nFrames * 60000000ull : 0;
+    if (state == 3 && now - tMark > 3000000000ull + (uint64_t)Window_xSize * Window_ySize * 250ull + seqWaitNs) {
         fflush(stdout);
         exit(0);
     }

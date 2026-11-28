@@ -613,6 +613,7 @@ void main(void)
     vec3 ppl_N = normalize(cross(dFdx(ppl_P), dFdy(ppl_P)));
     vec3 ppl_spec = vec3(0.0);
     if (u_worldSpace == 2 && dot(f_rockN, f_rockN) > 1e-8) ppl_N = normalize(f_rockN); // rubble: smooth, not faceted
+    if (u_worldSpace == 3) ppl_N = normalize(u_skyWZ); // Added (remaster): grass is lit like the ground it grows from
     if (dot(ppl_N, -ppl_P) < 0.0) ppl_N = -ppl_N;
     // Added (remaster): world position and a pixel's size there (procedural surfaces). Out here
     // because derivatives must be taken outside branches.
@@ -625,7 +626,7 @@ void main(void)
     // material, normals), and fades out with distance. displacement_factor = depth in UV units.
     vec2 uvp = f_uv;
     vec2 duvx = dFdx(f_uv), duvy = dFdy(f_uv);
-    if (displacement_factor > 0.0 && u_ppl != 0 && INVZ > 0.0 && u_surfFx != 1) // not on water
+    if (displacement_factor > 0.0 && u_ppl != 0 && INVZ > 0.0 && u_surfFx != 1 && u_worldSpace != 3) // not on water or grass
     {
         vec3 dp1 = dFdx(ppl_P), dp2 = dFdy(ppl_P);
         vec3 dp2perp = cross(dp2, ppl_N), dp1perp = cross(ppl_N, dp1);
@@ -667,7 +668,7 @@ void main(void)
     float mat_rough = clamp(mat_orm.g * (1.0 - 0.6 * clamp(u_pplWetness, 0.0, 1.0)), 0.04, 1.0);
     // Normal map: bend the face normal with a tangent frame built from screen derivatives
     // of position and UV (no tangents in the vertex data).
-    if (u_hasNormal != 0)
+    if (u_hasNormal != 0 && u_worldSpace != 3) // Added (remaster): not on grass (no frame on an edge-on blade)
     {
         vec3 tn = texture(texNormal, uvp).xyz * 2.0 - 1.0;
         vec3 dp1 = dFdx(ppl_P), dp2 = dFdy(ppl_P);
@@ -804,6 +805,17 @@ void main(void)
         vertex_color.a = 1.0;
     }
 
+    // Added (remaster): grass blades get their own green (a random mix of a dark and a
+    // yellowish green per blade), with a little of the ground under them for variation.
+    if (u_worldSpace == 3)
+    {
+        float gh = fract(sin(f_rockN.y * 91.7 + 3.1) * 43758.5453);
+        vec3 bladeCol = mix(vec3(0.13, 0.26, 0.06), vec3(0.40, 0.50, 0.16), gh);
+        sampled_color.rgb = mix(bladeCol, sampled_color.rgb, 0.3);
+        mat_rough = 0.9;      // matte: no wet glints sparkling on distant blades
+        mat_metal = 0.0;
+    }
+
     vec4 main_color = (sampled_color * vertex_color);
     vec4 effectAdd_color = vec4(colorEffects_add.r, colorEffects_add.g, colorEffects_add.b, 0.0);
     
@@ -936,6 +948,10 @@ if (saberRgbEnabled != 0)
     // textures behave the same. 2 = displays: self-lit, CRT scanlines (faded out before they'd
     // shimmer), a slow rolling refresh band and a faint flicker, glowing into bloom.
     // 3 = computer banks: the bright indicator lights blink, each on its own random timing.
+    // Added (remaster): grass blades darken towards the root (self-shadowed in the turf) and catch
+    // a little more light at the tip.
+    if (u_worldSpace == 3) main_color.rgb *= mix(0.55, 1.2, clamp(f_rockN.x, 0.0, 1.0));
+
     float scrLines = uvp.y * 256.0;                          // two scanlines per 1997 texel row
     float scrLineW = fwidth(scrLines);                       // (derivatives outside the branch)
     if ((u_surfFx == 2 || u_surfFx == 3) && u_ppl != 0 && INVZ > 0.0)
@@ -1070,6 +1086,19 @@ fragColorEmiss = finalEmiss;
 
     fragColorPos = vec4(adjusted_coords.x, adjusted_coords.y, adjusted_coords.z, should_write_normals);
     fragColorNormal = vec4(face_normals, should_write_normals);
+    // Added (remaster): grass blades are thin enough that screen-derivative maths (face normal,
+    // position) sometimes yields NaN on their pixels (edge-on blades), which the fog and reflection
+    // passes then smear into black blocks. Clean their outputs. Explicit isnan/isinf: a
+    // "not greater than" test gets folded away by the compiler's fast maths.
+    if (u_worldSpace == 3)
+    {
+        if (any(isnan(fragColor)) || any(isinf(fragColor))) fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+        if (any(isnan(fragColorEmiss)) || any(isinf(fragColorEmiss))) fragColorEmiss = vec4(0.0);
+        if (any(isnan(fragColorPos)) || any(isinf(fragColorPos))) fragColorPos = vec4(0.0);
+        if (any(isnan(fragColorNormal)) || any(isinf(fragColorNormal))) fragColorNormal = vec4(0.0);
+        if (any(isnan(fragColorSSR)) || any(isinf(fragColorSSR))) fragColorSSR = vec4(0.0);
+        if (any(isnan(fragColorMat)) || any(isinf(fragColorMat))) fragColorMat = vec4(0.0);
+    }
     // No gl_FragDepth here: it only wrote back gl_FragCoord.z, the depth the GPU already
     // had, and writing depth from a shader turns off the early depth test, so every
     // hidden pixel ran this whole shader.

@@ -1,6 +1,6 @@
 # Procedural surfaces plan: grass first, then water and screens
 
-Status: proposed (2026-11-28), waiting for Dom's go-ahead.
+Status: grass done on Katarn's farm (2026-11-28), water and computer screens done too; rain next. See docs/DECISIONS.md.
 
 ## Where it goes
 

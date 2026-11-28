@@ -90,7 +90,8 @@ That breaks down into concrete engine work:
 - [x] Native Metal renderer: the whole remaster on Metal, MetalFX native (59.6 fps vs OpenGL's 53.4 on a 7680x3240 ultrawide); the launcher opens it ([design](../docs/metal-stage3-design.md))
 - [ ] Metal tuning: effects in tile memory, temporal MetalFX
 - [x] Procedural computer screens: displays glow with scanlines and a rolling refresh band, computer banks blink
-- [ ] Procedural grass blades, rain ([plan](../docs/stage3-grass-plan.md))
+- [x] Procedural grass blades on Katarn's farm: tufts in the green patches, lit like the ground, moving in the wind ([plan](../docs/stage3-grass-plan.md))
+- [ ] Rain on the storm levels
 
 ### Stage 4 checklist
 

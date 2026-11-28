@@ -235,6 +235,11 @@ static int* std3D_skinVisIdx = NULL;        // per world surface: its place in t
 static GLuint std3D_waterVbo = 0;           // Added (remaster): water meshes (<level>.jklw): x y z u v
 static uint32_t* std3D_waterFirst = NULL;
 static uint32_t* std3D_waterCount = NULL;
+static GLuint std3D_grassVbo = 0;           // Added (remaster): grass blades (<level>.jklg, tools/lightbake/grass.py)
+static uint32_t* std3D_grassFirst = NULL;
+static uint32_t* std3D_grassCount = NULL;
+static float* std3D_grassBox = NULL;        // per world surface: blade roots' bounding box (min xyz, max xyz)
+static GLint attribute_v_normal = -1, uniform_grass = -1;
 static GLuint std3D_rockVbo = 0;            // crease rubble (<level>.jklr): x y z u v r g b
 static uint32_t* std3D_rockFirst = NULL;
 static uint32_t* std3D_rockCount = NULL;
@@ -747,6 +752,8 @@ int init_resources()
     uniform_cine = std3D_tryFindUniform(programDefault, "u_cine");
     attribute_v_lmSurf = std3D_tryFindAttribute(programDefault, "v_lmSurf"); // Added (remaster): light maps
     attribute_v_glow = std3D_tryFindAttribute(programDefault, "v_glow"); // Added (remaster): light probes
+    attribute_v_normal = std3D_tryFindAttribute(programDefault, "v_normal"); // Added (remaster): grass blade offset + rank
+    uniform_grass = std3D_tryFindUniform(programDefault, "u_grass"); // Added (remaster): near, far, wind
     uniform_lmOn = std3D_tryFindUniform(programDefault, "u_lmOn");
     uniform_lmAtlas = std3D_tryFindUniform(programDefault, "u_lmAtlas");
     uniform_lmData = std3D_tryFindUniform(programDefault, "u_lmData");
@@ -1188,12 +1195,19 @@ static void std3D_SkinFree(void)
     free(std3D_waterFirst);
     free(std3D_waterCount);
     std3D_waterFirst = std3D_waterCount = NULL;
+    if (std3D_grassVbo) gfx_BufDelete(std3D_grassVbo);
+    std3D_grassVbo = 0;
+    free(std3D_grassFirst);
+    free(std3D_grassCount);
+    free(std3D_grassBox);
+    std3D_grassFirst = std3D_grassCount = NULL;
+    std3D_grassBox = NULL;
 }
 
 // Read a skin-style sidecar (header, then per surface: surface, triangles, 3 x nf floats per
 // triangle) into a GL buffer and per-surface first/count tables. Returns the vertex count.
 static size_t std3D_SkinReadFile(SithWorld* w, const char* name, const char* ext, const char* magicWant, uint32_t version,
-                                 int nf, GLuint* pVbo, uint32_t** ppFirst, uint32_t** ppCount)
+                                 int nf, GLuint* pVbo, uint32_t** ppFirst, uint32_t** ppCount, float** ppBox)
 {
     char path[128];
     snprintf(path, sizeof(path), "jkgm/lightmaps/%s.%s", name, ext);
@@ -1226,6 +1240,17 @@ static size_t std3D_SkinReadFile(SithWorld* w, const char* name, const char* ext
         if (rec[0] >= (uint32_t)w->numSurfaces || pos + bytes > (size_t)size) { ok = 0; break; }
         memcpy(verts + nv * nf, raw + pos, bytes);
         pos += bytes;
+        if (ppBox && !*ppBox) *ppBox = (float*)calloc((size_t)w->numSurfaces * 6, sizeof(float));
+        if (ppBox && *ppBox) { // Added (remaster): bounding box of each record's first three floats
+            float* bx = *ppBox + (size_t)rec[0] * 6;
+            for (size_t q = 0; q < (size_t)rec[1] * 3; q++) {
+                const float* v = verts + (nv + q) * nf;
+                for (int c = 0; c < 3; c++) {
+                    if (!q || v[c] < bx[c]) bx[c] = v[c];
+                    if (!q || v[c] > bx[3 + c]) bx[3 + c] = v[c];
+                }
+            }
+        }
         first[rec[0]] = (uint32_t)nv;
         count[rec[0]] = rec[1] * 3;
         nv += (size_t)rec[1] * 3;
@@ -1256,13 +1281,15 @@ static void std3D_SkinLoad(SithWorld* w)
     for (i = 0; i < 63 && w->map_jkl_fname[i] && w->map_jkl_fname[i] != '.'; i++)
         name[i] = (char)tolower((unsigned char)w->map_jkl_fname[i]);
     name[i] = 0;
-    if (std3D_SkinReadFile(w, name, "jkls", "JKLS", 1, 5, &std3D_skinVbo, &std3D_skinFirst, &std3D_skinCount))
+    if (std3D_SkinReadFile(w, name, "jkls", "JKLS", 1, 5, &std3D_skinVbo, &std3D_skinFirst, &std3D_skinCount, NULL))
         // Rubble along the creases, drawn with the wall it lies against (light baked per corner).
-        std3D_SkinReadFile(w, name, "jklr", "JKLR", 2, 11, &std3D_rockVbo, &std3D_rockFirst, &std3D_rockCount);
+        std3D_SkinReadFile(w, name, "jklr", "JKLR", 2, 11, &std3D_rockVbo, &std3D_rockFirst, &std3D_rockCount, NULL);
     // Added (remaster): fine water meshes (tools/lightbake/water_mesh.py), lifted by the swell
     // in the vertex shader. Drawn the same way as the skin, in place of the flat water faces.
-    std3D_SkinReadFile(w, name, "jklw", "JKLW", 1, 5, &std3D_waterVbo, &std3D_waterFirst, &std3D_waterCount);
-    if (!std3D_skinVbo && !std3D_waterVbo)
+    std3D_SkinReadFile(w, name, "jklw", "JKLW", 1, 5, &std3D_waterVbo, &std3D_waterFirst, &std3D_waterCount, NULL);
+    // Added (remaster): grass blades (tools/lightbake/grass.py), drawn with their ground face (which stays).
+    std3D_SkinReadFile(w, name, "jklg", "JKLG", 1, 10, &std3D_grassVbo, &std3D_grassFirst, &std3D_grassCount, &std3D_grassBox);
+    if (!std3D_skinVbo && !std3D_waterVbo && !std3D_grassVbo)
         return;
     std3D_skinVisIdx = (int*)calloc(w->numSurfaces, sizeof(int));
     std3D_skinNum = std3D_skinVisIdx ? w->numSurfaces : 0;
@@ -1274,7 +1301,7 @@ void std3D_DoTex(rdDDrawSurface* tex, rdTri* tri, int tris_left);
 // faces themselves are left out of the list's draw).
 static int std3D_SkinActive(void)
 {
-    return ((std3D_skinVbo && jkPlayer_bTerrainSkin) || std3D_waterVbo) && std3D_skinNum && uniform_worldSpace >= 0 && rdCamera_g_pCurCamera
+    return ((std3D_skinVbo && jkPlayer_bTerrainSkin) || std3D_waterVbo || (std3D_grassVbo && jkPlayer_bGrass)) && std3D_skinNum && uniform_worldSpace >= 0 && rdCamera_g_pCurCamera
            && rdCamera_g_pCurCamera->pClipFrustum && !jkGuiBuildMulti_bRendering;
 }
 
@@ -1288,13 +1315,36 @@ static int std3D_SkinSurface(const D3DVERTEX* vertexes, const rdTri* tri)
     return -1;
 }
 
+// Added (remaster): the world surface this triangle brings into the extra passes (skin, water,
+// rubble, grass), or -1. Unlike std3D_SkinSurface, a grass face keeps its own draw.
+static int std3D_SkinPassSurface(const D3DVERTEX* vertexes, const rdTri* tri)
+{
+    int s = std3D_SkinSurface(vertexes, tri);
+    if (s >= 0) return s;
+    s = (int)(vertexes[tri->v1].ny + 0.5f) - 1;
+    if (s < 0 || s >= std3D_skinNum || (tri->flags & 0x600)) return -1;
+    if (std3D_grassCount && jkPlayer_bGrass && std3D_grassCount[s]) return s;
+    return -1;
+}
+
+// Added (remaster): how much of a grass face's blades to draw at distance d (units): all of them
+// within GRASS_NEAR, none past GRASS_FAR. The vertex shader applies the same curve per blade.
+#define STD3D_GRASS_NEAR 0.6f
+#define STD3D_GRASS_FAR 3.5f
+static float std3D_GrassLod(float d)
+{
+    float t = (STD3D_GRASS_FAR - d) / (STD3D_GRASS_FAR - STD3D_GRASS_NEAR);
+    t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+    return t * t * (3.0f - 2.0f * t);
+}
+
 static void std3D_SkinDraw(D3DVERTEX* vertexes, rdTri* tris, int numTris)
 {
     if (!std3D_SkinActive())
         return;
     int numVis = 0;
     for (int j = 0; j < numTris; j++) {
-        int s = std3D_SkinSurface(vertexes, &tris[j]);
+        int s = std3D_SkinPassSurface(vertexes, &tris[j]);
         if (s < 0)
             continue;
         int k = std3D_skinVisIdx[s] - 1;
@@ -1385,6 +1435,51 @@ static void std3D_SkinDraw(D3DVERTEX* vertexes, rdTri* tris, int numTris)
             gfx_DrawArrays(GFX_TRIANGLES, (GLint)std3D_rockFirst[r->surf], (GLsizei)std3D_rockCount[r->surf]);
         }
     }
+    // Added (remaster): grass blades (u_worldSpace 3) on the visible grass faces, lit like the face
+    // (its light map, its vertex light). Fewer on far faces: blades are stored in random-rank order,
+    // so drawing the first share of them thins the field evenly; the vertex shader shrinks the
+    // ones near each blade's own cut-off, so nothing pops.
+    if (std3D_grassVbo && jkPlayer_bGrass && attribute_v_normal >= 0 && attribute_v_invz >= 0) {
+        const GLsizei st = 10 * sizeof(float);
+        gfx_Uniform1i(uniform_worldSpace, 3);
+        gfx_Uniform4f(uniform_grass, STD3D_GRASS_NEAR, STD3D_GRASS_FAR, jkPlayer_grassWind, 0.0f);
+        gfx_BufBind(GFX_BUF_VERTEX, std3D_grassVbo);
+        gfx_VertexAttrib(attribute_coord3d, 3, GFX_ATTR_FLOAT, 0, st, (size_t)(0));
+        gfx_VertexAttrib(attribute_v_uv, 2, GFX_ATTR_FLOAT, 0, st, (size_t)((3 * sizeof(float))));
+        gfx_VertexAttrib(attribute_v_normal, 4, GFX_ATTR_FLOAT, 0, st, (size_t)((5 * sizeof(float))));
+        gfx_VertexAttrib(attribute_v_invz, 1, GFX_ATTR_FLOAT, 0, st, (size_t)((9 * sizeof(float))));
+        gfx_AttribEnable(attribute_v_normal, 1);
+        gfx_AttribEnable(attribute_v_invz, 1);
+        gfx_AttribEnable(attribute_v_color, 0);
+        if (attribute_v_lmSurf >= 0) gfx_AttribEnable(attribute_v_lmSurf, 0);
+        // The rubble pass leaves its per-vertex glow input on; here it would read blade data.
+        if (attribute_v_glow >= 0) { gfx_AttribEnable(attribute_v_glow, 0); gfx_AttribConst1f(attribute_v_glow, 0.0f); }
+        const float cx = rdCamera_g_camMatrix.scale.x, cy = rdCamera_g_camMatrix.scale.y, cz = rdCamera_g_camMatrix.scale.z;
+        for (int k = 0; k < numVis; k++) {
+            std3D_SkinVisRec* r = &std3D_skinVis[k];
+            uint32_t n = std3D_grassCount[r->surf];
+            if (!n) continue;
+            const float* bx = std3D_grassBox ? std3D_grassBox + (size_t)r->surf * 6 : NULL;
+            float d = 0.0f;
+            if (bx) { // camera to the nearest point of the face's blade box
+                float dx = cx < bx[0] ? bx[0] - cx : (cx > bx[3] ? cx - bx[3] : 0.0f);
+                float dy = cy < bx[1] ? bx[1] - cy : (cy > bx[4] ? cy - bx[4] : 0.0f);
+                float dz = cz < bx[2] ? bx[2] - cz : (cz > bx[5] ? cz - bx[5] : 0.0f);
+                d = sqrtf(dx * dx + dy * dy + dz * dz);
+            }
+            float lod = std3D_GrassLod(d) * 1.15f;   // the shader's shrink band sits just under the cut
+            uint32_t blades = n / 9, draw = (uint32_t)ceilf((float)blades * (lod > 1.0f ? 1.0f : lod));
+            if (!draw) continue;
+            float inv = r->n ? 1.0f / r->n : 1.0f;
+            std3D_DoTex(r->tri.texture, &r->tri, 1);
+            gfx_AttribConst4f(attribute_v_color, r->col[0] * inv, r->col[1] * inv, r->col[2] * inv, r->col[3] * inv);
+            gfx_AttribConst1f(attribute_v_light, r->light * inv);
+            if (attribute_v_lmSurf >= 0) gfx_AttribConst1f(attribute_v_lmSurf, (float)(r->surf + 1));
+            gfx_DrawArrays(GFX_TRIANGLES, (GLint)std3D_grassFirst[r->surf], (GLsizei)(draw * 9));
+        }
+        gfx_AttribEnable(attribute_v_normal, 0);
+    }
+
     for (int k = 0; k < numVis; k++)
         std3D_skinVisIdx[std3D_skinVis[k].surf] = 0;
 
@@ -1406,8 +1501,9 @@ static void std3D_SkinDraw(D3DVERTEX* vertexes, rdTri* tris, int numTris)
 
 static int std3D_LightmapUpdate(void)
 {
+    static int bLmLoaded = 0;
     SithWorld* w = sithWorld_g_pCurrentWorld;
-    if (!jkPlayer_bLightmaps || !w) return 0;
+    if (!w) return 0;
     // Key on the name and surface count too: a new level can reuse the old one's memory.
     if (w != std3D_lmWorld || w->numSurfaces != std3D_lmWorldSurfaces
         || strncmp(w->map_jkl_fname, std3D_lmWorldName, sizeof(std3D_lmWorldName)))
@@ -1416,10 +1512,14 @@ static int std3D_LightmapUpdate(void)
         std3D_lmWorldSurfaces = w->numSurfaces;
         strncpy(std3D_lmWorldName, w->map_jkl_fname, sizeof(std3D_lmWorldName));
         std3D_LightmapFree();
-        std3D_LightmapLoad(w);
-        std3D_SkinFree(); // Added (remaster): terrain skin
+        bLmLoaded = 0;
+        // Added (remaster): the terrain skin, water meshes, rubble and grass load whether or not
+        // light maps are on (they used to come only with the light map).
+        std3D_SkinFree();
         std3D_SkinLoad(w);
     }
+    if (!jkPlayer_bLightmaps) return 0;
+    if (!bLmLoaded) { bLmLoaded = 1; std3D_LightmapLoad(w); }
     return std3D_lmReady;
 }
 

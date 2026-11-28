@@ -1,4 +1,6 @@
 #include "jkgm.h"
+#include "Platform/gfx.h" // Added (remaster): graphics layer
+extern "C" void std3D_TrueColorTexDesc(int bFilter, gfxTexDesc* d);
 
 #include "SDL2_helper.h"
 
@@ -698,15 +700,10 @@ static GLuint jkgm_load_extra_map(const std::string& path, void** ppData, int* p
         return 0;
     }
     *ppData = data;
-    GLuint tex = 0;
-    glGenTextures(1, &tex);
-    glBindTexture(GL_TEXTURE_2D, tex);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-    glTexImage2D(GL_TEXTURE_2D, 0, *pAlpha ? GL_RGBA8 : GL_RGB8, *pW, *pH, 0, *pAlpha ? GL_RGBA : GL_RGB, GL_UNSIGNED_BYTE, data);
     // Maps always filter smoothly: nearest-sampled normals and roughness just look noisy.
-    std3D_SetTrueColorFiltering(1, 1);
+    gfxTexDesc td; // Added (remaster): graphics layer
+    std3D_TrueColorTexDesc(1, &td);
+    GLuint tex = gfx_TexCreate2D(*pW, *pH, *pAlpha ? GFX_RGBA8 : GFX_RGB8, &td, data);
     return tex;
 }
 
@@ -807,24 +804,8 @@ int jkgm_std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is
         // multiple of 4, so GL's default 4-byte row alignment skewed or overran RGB
         // uploads.
         const JkgmScopedPixelUnpack pixel_unpack;
-        GLuint image_texture;
-        glGenTextures(1, &image_texture);
+        GLuint image_texture = 0; // Added (remaster): created at upload (graphics layer)
         glActiveTexture(GL_TEXTURE0);
-
-        glBindTexture(GL_TEXTURE_2D, image_texture);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-
-        if (jkPlayer_enableTextureFilter)
-        {
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        }
-        else
-        {
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        }
 
         texture->emissive_texture_id = 0;
         texture->displacement_texture_id = 0;
@@ -846,10 +827,8 @@ int jkgm_std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is
                 //printf("Loaded %s %p\n", path, data);
                 //glTexStorage2D(GL_TEXTURE_2D, 1, entry->albedo_hasAlpha ? GL_RGBA8 : GL_RGB8, width, height);
                 //glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, entry->albedo_hasAlpha ? GL_RGBA : GL_RGB, GL_UNSIGNED_INT_8_8_8_8_REV, data);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
-                glTexImage2D(GL_TEXTURE_2D, 0, entry->albedo_hasAlpha ? GL_RGBA8 : GL_RGB8, entry->albedo_width, entry->albedo_height, 0,  entry->albedo_hasAlpha ?  GL_BGRA : GL_BGR,     GL_UNSIGNED_BYTE, data);
-                std3D_SetTrueColorFiltering(jkPlayer_enableTextureFilter, 1); // Added (remaster): mips + anisotropic
+                { gfxTexDesc td; std3D_TrueColorTexDesc(jkPlayer_enableTextureFilter, &td); // Added (remaster): graphics layer
+                  image_texture = gfx_TexCreate2D(entry->albedo_width, entry->albedo_height, entry->albedo_hasAlpha ? GFX_RGBA8_FROM_BGRA : GFX_RGB8_FROM_BGR, &td, data); }
                 //glGetTexImage(GL_TEXTURE_2D, 0, entry->albedo_hasAlpha ? GL_BGRA : GL_BGR, GL_UNSIGNED_BYTE, data);
                 //printf("%x\n", *(uint32_t*)data);
                 texture->texture_id = image_texture;
@@ -887,22 +866,7 @@ int jkgm_std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is
 
         if (has_emissive)
         {
-            GLuint emiss_texture;
-            glGenTextures(1, &emiss_texture);
-            glBindTexture(GL_TEXTURE_2D, emiss_texture);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-
-            if (jkPlayer_enableTextureFilter)
-            {
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-            }
-            else
-            {
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-            }
+            GLuint emiss_texture = 0; // Added (remaster): created at upload (graphics layer)
 
             const char* path = emissive_tex.c_str();
 
@@ -917,10 +881,8 @@ int jkgm_std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is
                 //printf("Loaded %s\n", path);
                 //glTexStorage2D(GL_TEXTURE_2D, 1, entry->emissive_hasAlpha ? GL_RGBA8 : GL_RGB8, width, height);
                 //glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, entry->emissive_hasAlpha ? GL_RGBA : GL_RGB, GL_UNSIGNED_INT_8_8_8_8_REV, data);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
-                glTexImage2D(GL_TEXTURE_2D, 0, entry->emissive_hasAlpha ? GL_RGBA8 : GL_RGB8, entry->emissive_width, entry->emissive_height, 0,  entry->emissive_hasAlpha ? GL_RGBA : GL_RGB,     GL_UNSIGNED_BYTE, data);
-                std3D_SetTrueColorFiltering(jkPlayer_enableTextureFilter, 1); // Added (remaster): mips + anisotropic
+                { gfxTexDesc td; std3D_TrueColorTexDesc(jkPlayer_enableTextureFilter, &td); // Added (remaster): graphics layer
+                  emiss_texture = gfx_TexCreate2D(entry->emissive_width, entry->emissive_height, entry->emissive_hasAlpha ? GFX_RGBA8 : GFX_RGB8, &td, data); }
                 //glGetTexImage(GL_TEXTURE_2D, 0, entry->emissive_hasAlpha ? GL_BGRA : GL_BGR, GL_UNSIGNED_BYTE, data);
                 //printf("%x\n", *(uint32_t*)data);
                 texture->emissive_texture_id = emiss_texture;
@@ -941,22 +903,7 @@ int jkgm_std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is
         if (has_displacement)
         {
             //printf("%s\n", displacement_tex.c_str());
-            GLuint displace_texture;
-            glGenTextures(1, &displace_texture);
-            glBindTexture(GL_TEXTURE_2D, displace_texture);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-
-            if (jkPlayer_enableTextureFilter)
-            {
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-            }
-            else
-            {
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-            }
+            GLuint displace_texture = 0; // Added (remaster): created at upload (graphics layer)
 
             const char* path = displacement_tex.c_str();
 
@@ -971,10 +918,8 @@ int jkgm_std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is
                 //printf("Loaded %s\n", path);
                 //glTexStorage2D(GL_TEXTURE_2D, 1, entry->displacement_hasAlpha ? GL_RGBA8 : GL_RGB8, width, height);
                 //glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height, entry->displacement_hasAlpha ? GL_RGBA : GL_RGB, GL_UNSIGNED_INT_8_8_8_8_REV, data);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
-                glTexImage2D(GL_TEXTURE_2D, 0, entry->displacement_hasAlpha ? GL_RGBA8 : GL_RGB8, entry->displacement_width, entry->displacement_height, 0,  entry->displacement_hasAlpha ? GL_RGBA : GL_RGB,     GL_UNSIGNED_BYTE, data);
-                std3D_SetTrueColorFiltering(jkPlayer_enableTextureFilter, 1); // Added (remaster): mips + anisotropic
+                { gfxTexDesc td; std3D_TrueColorTexDesc(jkPlayer_enableTextureFilter, &td); // Added (remaster): graphics layer
+                  displace_texture = gfx_TexCreate2D(entry->displacement_width, entry->displacement_height, entry->displacement_hasAlpha ? GFX_RGBA8 : GFX_RGB8, &td, data); }
                 //glGetTexImage(GL_TEXTURE_2D, 0, entry->displacement_hasAlpha ? GL_BGRA : GL_BGR, GL_UNSIGNED_BYTE, data);
                 //printf("%x\n", *(uint32_t*)data);
                 texture->displacement_texture_id = displace_texture;

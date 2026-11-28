@@ -23,6 +23,7 @@ typedef enum {
     GFX_RGB8,            // 3 bytes R G B
     GFX_RGBA8,           // 4 bytes R G B A
     GFX_RGBA8_FROM_BGRA, // stored RGBA, uploaded as 4 bytes B G R A
+    GFX_RGB8_FROM_BGR,   // stored RGB, uploaded as 3 bytes B G R
     GFX_RGB16F,          // 3 halves (uploaded as floats unless GFX_UPLOAD_HALF)
     GFX_RGBA16F,         // 4 halves (uploaded as floats)
     GFX_RGB32F,          // 3 floats

@@ -907,6 +907,20 @@ static float std3D_TrueColorAniso(void)
     return aniso;
 }
 
+// Added (remaster): the settings every true-colour texture ends up with (what uploading and
+// then std3D_SetTrueColorFiltering(bFilter, 1) did): repeat, a full mip chain, filtered and
+// anisotropic when filtering is on.
+void std3D_TrueColorTexDesc(int bFilter, gfxTexDesc* d)
+{
+    memset(d, 0, sizeof(*d));
+    d->repeat = 1;
+    d->maxLevel = 1000;
+    d->genMips = 1;
+    d->minFilter = bFilter ? GFX_LINEAR_MIP_LINEAR : GFX_NEAREST;
+    d->magFilter = bFilter ? GFX_LINEAR : GFX_NEAREST;
+    d->anisotropy = bFilter ? std3D_TrueColorAniso() : 1.0f;
+}
+
 void std3D_SetTrueColorFiltering(int bFilter, int bGenMips)
 {
     float aniso = std3D_TrueColorAniso();
@@ -4556,13 +4570,8 @@ int std3D_AddToTextureCache(tVBuffer *vbuf, rdDDrawSurface *texture, int is_alph
         texture->is_16bit = 1;
         // Added (remaster): graphics layer. Repeat, a full mip chain, filtered and anisotropic
         // when texture filtering is on (what std3D_SetTrueColorFiltering(.., 1) did after upload).
-        gfxTexDesc td = {0};
-        td.repeat = 1;
-        td.maxLevel = 1000;
-        td.genMips = 1;
-        td.minFilter = jkPlayer_enableTextureFilter ? GFX_LINEAR_MIP_LINEAR : GFX_NEAREST;
-        td.magFilter = jkPlayer_enableTextureFilter ? GFX_LINEAR : GFX_NEAREST;
-        td.anisotropy = jkPlayer_enableTextureFilter ? std3D_TrueColorAniso() : 1.0f;
+        gfxTexDesc td;
+        std3D_TrueColorTexDesc(jkPlayer_enableTextureFilter, &td);
         image_texture = gfx_TexCreate2D(width, height, is_alpha_tex ? GFX_RGBA1555_REV : GFX_RGB565_REV, &td, image_8bpp);
 
 #ifdef __NOTDEF_FORMAT_CONVERSION
@@ -4734,8 +4743,7 @@ int std3D_AddBitmapToTextureCache(stdBitmap *texture, int mipIdx, int is_alpha_t
     }
     //printf("Add to texture cache\n");
     
-    GLuint image_texture;
-    glGenTextures(1, &image_texture);
+    GLuint image_texture = 0;
     uint8_t* image_8bpp = (uint8_t*)vbuf->sdlSurface->pixels;
     uint16_t* image_16bpp = (uint16_t*)vbuf->sdlSurface->pixels;
     uint8_t* pal = (uint8_t*)vbuf->palette;
@@ -4744,28 +4752,8 @@ int std3D_AddBitmapToTextureCache(stdBitmap *texture, int mipIdx, int is_alpha_t
     width = vbuf->format.width;
     height = vbuf->format.height;
 
-    glBindTexture(GL_TEXTURE_2D, image_texture);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
-    //glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    //glPixelStorei(GL_PACK_ALIGNMENT, 1);
-
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
-
-    /*if (jkPlayer_enableTextureFilter && texture->is_16bit)
-    {
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    }
-    else*/
-    {
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    }
+    // Added (remaster): graphics layer. UI bitmaps: nearest, clamp, no mips, uploaded as RGBA8 below.
+    gfxTexDesc uiDesc = {GFX_NEAREST, GFX_NEAREST, 0, -1, 0};
 
     if (vbuf->format.format.is16bit || texture->format.bpp == 16)
     {
@@ -4890,7 +4878,7 @@ int std3D_AddBitmapToTextureCache(stdBitmap *texture, int mipIdx, int is_alpha_t
             }
         }
         
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, tex_width, tex_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, image_data);
+        image_texture = gfx_TexCreate2D(tex_width, tex_height, GFX_RGBA8, &uiDesc, image_data);
 
         texture->paDataDepthConverted[mipIdx] = image_data;
     }
@@ -4981,7 +4969,7 @@ int std3D_AddBitmapToTextureCache(stdBitmap *texture, int mipIdx, int is_alpha_t
             }
         }
         
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, image_data);
+        image_texture = gfx_TexCreate2D(width, height, GFX_RGBA8, &uiDesc, image_data);
 
         texture->paDataDepthConverted[mipIdx] = image_data;
 #endif

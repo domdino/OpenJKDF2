@@ -16,6 +16,7 @@ static void gfx_GlFormat(gfxFormat f, int uploadHalf, GLint* pInternal, GLenum* 
     case GFX_RGB8:            *pInternal = GL_RGB8;    *pFormat = GL_RGB;  *pType = GL_UNSIGNED_BYTE; break;
     case GFX_RGBA8:           *pInternal = GL_RGBA8;   *pFormat = GL_RGBA; *pType = GL_UNSIGNED_BYTE; break;
     case GFX_RGBA8_FROM_BGRA: *pInternal = GL_RGBA8;   *pFormat = GL_BGRA; *pType = GL_UNSIGNED_BYTE; break;
+    case GFX_RGB8_FROM_BGR:   *pInternal = GL_RGB8;    *pFormat = GL_BGR;  *pType = GL_UNSIGNED_BYTE; break;
     case GFX_RGB16F:          *pInternal = GL_RGB16F;  *pFormat = GL_RGB;  *pType = uploadHalf ? GL_HALF_FLOAT : GL_FLOAT; break;
     case GFX_RGBA16F:         *pInternal = GL_RGBA16F; *pFormat = GL_RGBA; *pType = uploadHalf ? GL_HALF_FLOAT : GL_FLOAT; break;
     case GFX_RGB32F:          *pInternal = GL_RGB32F;  *pFormat = GL_RGB;  *pType = GL_FLOAT; break;

@@ -860,9 +860,7 @@ int init_resources()
 
     { gfxTexDesc td = {GFX_NEAREST, GFX_NEAREST, 1, -1, 0}; tiledrand_texture = gfx_TexCreate2D(4, 4, GFX_RGB32F, &td, tiledrand_data); } // Added (remaster): graphics layer
 
-    unsigned int vao;
-    glGenVertexArrays( 1, &vao );
-    glBindVertexArray( vao ); 
+    gfx_VertexArrayInit(); // Added (remaster): graphics layer 
 
     world_data_all = (D3DVERTEX*)malloc(STD3D_MAX_VERTICES * sizeof(D3DVERTEX));
     world_data_elements = (GLushort*)malloc(sizeof(GLushort) * 3 * STD3D_MAX_TRIS);
@@ -870,11 +868,11 @@ int init_resources()
     menu_data_all = (D3DVERTEX*)malloc(STD3D_MAX_UI_VERTICES * sizeof(D3DVERTEX));
     menu_data_elements = (GLushort*)malloc(sizeof(GLushort) * 3 * STD3D_MAX_UI_TRIS);
 
-    glGenBuffers(1, &world_vbo_all);
-    glGenBuffers(1, &world_ibo_triangle);
+    world_vbo_all = gfx_BufCreate();
+    world_ibo_triangle = gfx_BufCreate();
 
-    glGenBuffers(1, &menu_vbo_all);
-    glGenBuffers(1, &menu_ibo_triangle);
+    menu_vbo_all = gfx_BufCreate();
+    menu_ibo_triangle = gfx_BufCreate();
 
     has_initted = true;
     return true;
@@ -1010,10 +1008,10 @@ void std3D_FreeResources()
 
     loaded_colormap = NULL;
 
-    glDeleteBuffers(1, &world_vbo_all);
-    glDeleteBuffers(1, &world_ibo_triangle);
+    gfx_BufDelete(world_vbo_all);
+    gfx_BufDelete(world_ibo_triangle);
 
-    glDeleteBuffers(1, &menu_vbo_all);
+    gfx_BufDelete(menu_vbo_all);
 
     std3D_bReinitHudElements = 1;
 
@@ -1207,7 +1205,7 @@ static void std3D_LightmapLoad(SithWorld* w)
 // tools/lightbake/terrain_skin.py). Loaded and freed with the level's light map.
 static void std3D_SkinFree(void)
 {
-    if (std3D_skinVbo) glDeleteBuffers(1, &std3D_skinVbo);
+    if (std3D_skinVbo) gfx_BufDelete(std3D_skinVbo);
     std3D_skinVbo = 0;
     free(std3D_skinFirst);
     free(std3D_skinCount);
@@ -1215,12 +1213,12 @@ static void std3D_SkinFree(void)
     std3D_skinFirst = std3D_skinCount = NULL;
     std3D_skinVisIdx = NULL;
     std3D_skinNum = 0;
-    if (std3D_rockVbo) glDeleteBuffers(1, &std3D_rockVbo);
+    if (std3D_rockVbo) gfx_BufDelete(std3D_rockVbo);
     std3D_rockVbo = 0;
     free(std3D_rockFirst);
     free(std3D_rockCount);
     std3D_rockFirst = std3D_rockCount = NULL;
-    if (std3D_waterVbo) glDeleteBuffers(1, &std3D_waterVbo);
+    if (std3D_waterVbo) gfx_BufDelete(std3D_waterVbo);
     std3D_waterVbo = 0;
     free(std3D_waterFirst);
     free(std3D_waterCount);
@@ -1275,10 +1273,10 @@ static size_t std3D_SkinReadFile(SithWorld* w, const char* name, const char* ext
         free(count);
         return 0;
     }
-    glGenBuffers(1, pVbo);
-    glBindBuffer(GL_ARRAY_BUFFER, *pVbo);
-    glBufferData(GL_ARRAY_BUFFER, nv * nf * sizeof(float), verts, GL_STATIC_DRAW);
-    glBindBuffer(GL_ARRAY_BUFFER, world_vbo_all);
+    *pVbo = gfx_BufCreate();
+    gfx_BufBind(GFX_BUF_VERTEX, *pVbo);
+    gfx_BufData(GFX_BUF_VERTEX, nv * nf * sizeof(float), verts, GFX_STATIC);
+    gfx_BufBind(GFX_BUF_VERTEX, world_vbo_all);
     free(verts);
     *ppFirst = first;
     *ppCount = count;
@@ -1370,11 +1368,11 @@ static void std3D_SkinDraw(D3DVERTEX* vertexes, rdTri* tris, int numTris)
     glUniform3fv(uniform_skyWY, 1, &std3D_skyWorldAxes[3]);
     glUniform3fv(uniform_skyWZ, 1, &std3D_skyWorldAxes[6]);
 
-    glDisableVertexAttribArray(attribute_v_color);
-    glDisableVertexAttribArray(attribute_v_light);
-    if (attribute_v_invz >= 0) { glDisableVertexAttribArray(attribute_v_invz); glVertexAttrib1f(attribute_v_invz, 0.0f); }
-    if (attribute_v_glow >= 0) { glDisableVertexAttribArray(attribute_v_glow); glVertexAttrib1f(attribute_v_glow, 0.0f); }
-    if (attribute_v_lmSurf >= 0) glDisableVertexAttribArray(attribute_v_lmSurf);
+    gfx_AttribEnable(attribute_v_color, 0);
+    gfx_AttribEnable(attribute_v_light, 0);
+    if (attribute_v_invz >= 0) { gfx_AttribEnable(attribute_v_invz, 0); gfx_AttribConst1f(attribute_v_invz, 0.0f); }
+    if (attribute_v_glow >= 0) { gfx_AttribEnable(attribute_v_glow, 0); gfx_AttribConst1f(attribute_v_glow, 0.0f); }
+    if (attribute_v_lmSurf >= 0) gfx_AttribEnable(attribute_v_lmSurf, 0);
 
     // Pass 0: terrain skin; pass 1: water meshes (same vertex layout, own buffer).
     for (int pass = 0; pass < 2; pass++) {
@@ -1382,18 +1380,18 @@ static void std3D_SkinDraw(D3DVERTEX* vertexes, rdTri* tris, int numTris)
         uint32_t* first = pass ? std3D_waterFirst : std3D_skinFirst;
         uint32_t* count = pass ? std3D_waterCount : std3D_skinCount;
         if (!vbo || (!pass && !jkPlayer_bTerrainSkin)) continue;
-        glBindBuffer(GL_ARRAY_BUFFER, vbo);
-        glVertexAttribPointer(attribute_coord3d, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (GLvoid*)0);
-        glVertexAttribPointer(attribute_v_uv, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float), (GLvoid*)(3 * sizeof(float)));
+        gfx_BufBind(GFX_BUF_VERTEX, vbo);
+        gfx_VertexAttrib(attribute_coord3d, 3, GFX_ATTR_FLOAT, 0, 5 * sizeof(float), (size_t)(0));
+        gfx_VertexAttrib(attribute_v_uv, 2, GFX_ATTR_FLOAT, 0, 5 * sizeof(float), (size_t)((3 * sizeof(float))));
         for (int k = 0; k < numVis; k++) {
             std3D_SkinVisRec* r = &std3D_skinVis[k];
             if (!count[r->surf]) continue;
             float inv = r->n ? 1.0f / r->n : 1.0f;
             std3D_DoTex(r->tri.texture, &r->tri, 1);
-            glVertexAttrib4f(attribute_v_color, r->col[0] * inv, r->col[1] * inv, r->col[2] * inv, r->col[3] * inv);
-            glVertexAttrib1f(attribute_v_light, r->light * inv);
-            if (attribute_v_lmSurf >= 0) glVertexAttrib1f(attribute_v_lmSurf, (float)(r->surf + 1));
-            glDrawArrays(GL_TRIANGLES, (GLint)first[r->surf], (GLsizei)count[r->surf]);
+            gfx_AttribConst4f(attribute_v_color, r->col[0] * inv, r->col[1] * inv, r->col[2] * inv, r->col[3] * inv);
+            gfx_AttribConst1f(attribute_v_light, r->light * inv);
+            if (attribute_v_lmSurf >= 0) gfx_AttribConst1f(attribute_v_lmSurf, (float)(r->surf + 1));
+            gfx_DrawArrays(GFX_TRIANGLES, (GLint)first[r->surf], (GLsizei)count[r->surf]);
         }
     }
 
@@ -1402,42 +1400,42 @@ static void std3D_SkinDraw(D3DVERTEX* vertexes, rdTri* tris, int numTris)
     if (std3D_rockVbo && jkPlayer_bTerrainSkin && attribute_v_invz >= 0 && attribute_v_glow >= 0 && attribute_v_lmSurf >= 0) {
         const GLsizei st = 11 * sizeof(float);
         glUniform1i(uniform_worldSpace, 2);
-        glBindBuffer(GL_ARRAY_BUFFER, std3D_rockVbo);
-        glVertexAttribPointer(attribute_coord3d, 3, GL_FLOAT, GL_FALSE, st, (GLvoid*)0);
-        glVertexAttribPointer(attribute_v_uv, 2, GL_FLOAT, GL_FALSE, st, (GLvoid*)(3 * sizeof(float)));
-        glVertexAttribPointer(attribute_v_color, 3, GL_FLOAT, GL_FALSE, st, (GLvoid*)(5 * sizeof(float)));
-        glVertexAttribPointer(attribute_v_invz, 1, GL_FLOAT, GL_FALSE, st, (GLvoid*)(8 * sizeof(float)));
-        glVertexAttribPointer(attribute_v_glow, 1, GL_FLOAT, GL_FALSE, st, (GLvoid*)(9 * sizeof(float)));
-        glVertexAttribPointer(attribute_v_lmSurf, 1, GL_FLOAT, GL_FALSE, st, (GLvoid*)(10 * sizeof(float)));
-        glEnableVertexAttribArray(attribute_v_color);
-        glEnableVertexAttribArray(attribute_v_invz);
-        glEnableVertexAttribArray(attribute_v_glow);
-        glEnableVertexAttribArray(attribute_v_lmSurf);
+        gfx_BufBind(GFX_BUF_VERTEX, std3D_rockVbo);
+        gfx_VertexAttrib(attribute_coord3d, 3, GFX_ATTR_FLOAT, 0, st, (size_t)(0));
+        gfx_VertexAttrib(attribute_v_uv, 2, GFX_ATTR_FLOAT, 0, st, (size_t)((3 * sizeof(float))));
+        gfx_VertexAttrib(attribute_v_color, 3, GFX_ATTR_FLOAT, 0, st, (size_t)((5 * sizeof(float))));
+        gfx_VertexAttrib(attribute_v_invz, 1, GFX_ATTR_FLOAT, 0, st, (size_t)((8 * sizeof(float))));
+        gfx_VertexAttrib(attribute_v_glow, 1, GFX_ATTR_FLOAT, 0, st, (size_t)((9 * sizeof(float))));
+        gfx_VertexAttrib(attribute_v_lmSurf, 1, GFX_ATTR_FLOAT, 0, st, (size_t)((10 * sizeof(float))));
+        gfx_AttribEnable(attribute_v_color, 1);
+        gfx_AttribEnable(attribute_v_invz, 1);
+        gfx_AttribEnable(attribute_v_glow, 1);
+        gfx_AttribEnable(attribute_v_lmSurf, 1);
         for (int k = 0; k < numVis; k++) {
             std3D_SkinVisRec* r = &std3D_skinVis[k];
             if (!std3D_rockCount[r->surf] || !std3D_skinCount || !std3D_skinCount[r->surf]) continue;
             float inv = r->n ? 1.0f / r->n : 1.0f;
             std3D_DoTex(r->tri.texture, &r->tri, 1);
-            glVertexAttrib1f(attribute_v_light, r->light * inv);
-            glDrawArrays(GL_TRIANGLES, (GLint)std3D_rockFirst[r->surf], (GLsizei)std3D_rockCount[r->surf]);
+            gfx_AttribConst1f(attribute_v_light, r->light * inv);
+            gfx_DrawArrays(GFX_TRIANGLES, (GLint)std3D_rockFirst[r->surf], (GLsizei)std3D_rockCount[r->surf]);
         }
     }
     for (int k = 0; k < numVis; k++)
         std3D_skinVisIdx[std3D_skinVis[k].surf] = 0;
 
     glUniform1i(uniform_worldSpace, 0);
-    glBindBuffer(GL_ARRAY_BUFFER, world_vbo_all);
-    glVertexAttribPointer(attribute_coord3d, 3, GL_FLOAT, GL_FALSE, sizeof(D3DVERTEX), (GLvoid*)offsetof(D3DVERTEX, x));
-    glVertexAttribPointer(attribute_v_uv, 2, GL_FLOAT, GL_FALSE, sizeof(D3DVERTEX), (GLvoid*)offsetof(D3DVERTEX, tu));
-    glVertexAttribPointer(attribute_v_color, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(D3DVERTEX), (GLvoid*)offsetof(D3DVERTEX, color));
-    if (attribute_v_invz >= 0) glVertexAttribPointer(attribute_v_invz, 1, GL_FLOAT, GL_FALSE, sizeof(D3DVERTEX), (GLvoid*)offsetof(D3DVERTEX, nx));
-    if (attribute_v_glow >= 0) glVertexAttribPointer(attribute_v_glow, 1, GL_FLOAT, GL_FALSE, sizeof(D3DVERTEX), (GLvoid*)offsetof(D3DVERTEX, nz));
-    if (attribute_v_lmSurf >= 0) glVertexAttribPointer(attribute_v_lmSurf, 1, GL_FLOAT, GL_FALSE, sizeof(D3DVERTEX), (GLvoid*)offsetof(D3DVERTEX, ny));
-    glEnableVertexAttribArray(attribute_v_color);
-    glEnableVertexAttribArray(attribute_v_light);
-    if (attribute_v_invz >= 0) glEnableVertexAttribArray(attribute_v_invz);
-    if (attribute_v_glow >= 0) glEnableVertexAttribArray(attribute_v_glow);
-    if (attribute_v_lmSurf >= 0) glEnableVertexAttribArray(attribute_v_lmSurf);
+    gfx_BufBind(GFX_BUF_VERTEX, world_vbo_all);
+    gfx_VertexAttrib(attribute_coord3d, 3, GFX_ATTR_FLOAT, 0, sizeof(D3DVERTEX), (size_t)(offsetof(D3DVERTEX, x)));
+    gfx_VertexAttrib(attribute_v_uv, 2, GFX_ATTR_FLOAT, 0, sizeof(D3DVERTEX), (size_t)(offsetof(D3DVERTEX, tu)));
+    gfx_VertexAttrib(attribute_v_color, 4, GFX_ATTR_UBYTE, 1, sizeof(D3DVERTEX), (size_t)(offsetof(D3DVERTEX, color)));
+    if (attribute_v_invz >= 0) gfx_VertexAttrib(attribute_v_invz, 1, GFX_ATTR_FLOAT, 0, sizeof(D3DVERTEX), (size_t)(offsetof(D3DVERTEX, nx)));
+    if (attribute_v_glow >= 0) gfx_VertexAttrib(attribute_v_glow, 1, GFX_ATTR_FLOAT, 0, sizeof(D3DVERTEX), (size_t)(offsetof(D3DVERTEX, nz)));
+    if (attribute_v_lmSurf >= 0) gfx_VertexAttrib(attribute_v_lmSurf, 1, GFX_ATTR_FLOAT, 0, sizeof(D3DVERTEX), (size_t)(offsetof(D3DVERTEX, ny)));
+    gfx_AttribEnable(attribute_v_color, 1);
+    gfx_AttribEnable(attribute_v_light, 1);
+    if (attribute_v_invz >= 0) gfx_AttribEnable(attribute_v_invz, 1);
+    if (attribute_v_glow >= 0) gfx_AttribEnable(attribute_v_glow, 1);
+    if (attribute_v_lmSurf >= 0) gfx_AttribEnable(attribute_v_lmSurf, 1);
     if (bCull) glEnable(GL_CULL_FACE);
 }
 
@@ -1596,62 +1594,34 @@ int std3D_StartScene()
 #endif
 
     // Describe our aVertices array to OpenGL (it can't guess its format automatically)
-    glBindBuffer(GL_ARRAY_BUFFER, world_vbo_all);
-    glBufferData(GL_ARRAY_BUFFER, 1 * sizeof(D3DVERTEX), GL_tmpVertices, GL_STREAM_DRAW);
-    glVertexAttribPointer(
-        attribute_coord3d, // attribute
-        3,                 // number of elements per vertex, here (x,y,z)
-        GL_FLOAT,          // the type of each element
-        GL_FALSE,          // normalize fixed-point data?
-        sizeof(D3DVERTEX),                 // data stride
-        (GLvoid*)offsetof(D3DVERTEX, x)                  // offset of first element
-    );
+    gfx_BufBind(GFX_BUF_VERTEX, world_vbo_all);
+    gfx_BufData(GFX_BUF_VERTEX, 1 * sizeof(D3DVERTEX), GL_tmpVertices, GFX_STREAM);
+    gfx_VertexAttrib(attribute_coord3d, 3, GFX_ATTR_FLOAT, 0, sizeof(D3DVERTEX), (size_t)(offsetof(D3DVERTEX, x)));
     
-    glVertexAttribPointer(
-        attribute_v_color, // attribute
-        4,                 // number of elements per vertex, here (R,G,B,A)
-        GL_UNSIGNED_BYTE,  // the type of each element
-        GL_TRUE,          // normalize fixed-point data?
-        sizeof(D3DVERTEX),                 // no extra data between each position
-        (GLvoid*)offsetof(D3DVERTEX, color) // offset of first element
-    );
+    gfx_VertexAttrib(attribute_v_color, 4, GFX_ATTR_UBYTE, 1, sizeof(D3DVERTEX), (size_t)(offsetof(D3DVERTEX, color)));
 
-    glVertexAttribPointer(
-        attribute_v_light, // attribute
-        1,                 // number of elements per vertex, here (L)
-        GL_FLOAT,  // the type of each element
-        GL_FALSE,          // normalize fixed-point data?
-        sizeof(D3DVERTEX),                 // no extra data between each position
-        (GLvoid*)offsetof(D3DVERTEX, lightLevel) // offset of first element
-    );
+    gfx_VertexAttrib(attribute_v_light, 1, GFX_ATTR_FLOAT, 0, sizeof(D3DVERTEX), (size_t)(offsetof(D3DVERTEX, lightLevel)));
 
-    glVertexAttribPointer(
-        attribute_v_uv,    // attribute
-        2,                 // number of elements per vertex, here (U,V)
-        GL_FLOAT,          // the type of each element
-        GL_FALSE,          // take our values as-is
-        sizeof(D3DVERTEX),                 // no extra data between each position
-        (GLvoid*)offsetof(D3DVERTEX, tu)                  // offset of first element
-    );
+    gfx_VertexAttrib(attribute_v_uv, 2, GFX_ATTR_FLOAT, 0, sizeof(D3DVERTEX), (size_t)(offsetof(D3DVERTEX, tu)));
 
-    glEnableVertexAttribArray(attribute_coord3d);
-    glEnableVertexAttribArray(attribute_v_color);
-    glEnableVertexAttribArray(attribute_v_light);
-    glEnableVertexAttribArray(attribute_v_uv);
+    gfx_AttribEnable(attribute_coord3d, 1);
+    gfx_AttribEnable(attribute_v_color, 1);
+    gfx_AttribEnable(attribute_v_light, 1);
+    gfx_AttribEnable(attribute_v_uv, 1);
 
     // Added (remaster): per-pixel lighting depth input
     if (attribute_v_invz >= 0) {
-        glVertexAttribPointer(attribute_v_invz, 1, GL_FLOAT, GL_FALSE, sizeof(D3DVERTEX), (GLvoid*)offsetof(D3DVERTEX, nx));
-        glEnableVertexAttribArray(attribute_v_invz);
+        gfx_VertexAttrib(attribute_v_invz, 1, GFX_ATTR_FLOAT, 0, sizeof(D3DVERTEX), (size_t)(offsetof(D3DVERTEX, nx)));
+        gfx_AttribEnable(attribute_v_invz, 1);
     }
     // Added (remaster): light map surface (+1, 0 = none) rides in the vertex's spare ny.
     if (attribute_v_glow >= 0) {
-        glVertexAttribPointer(attribute_v_glow, 1, GL_FLOAT, GL_FALSE, sizeof(D3DVERTEX), (GLvoid*)offsetof(D3DVERTEX, nz));
-        glEnableVertexAttribArray(attribute_v_glow);
+        gfx_VertexAttrib(attribute_v_glow, 1, GFX_ATTR_FLOAT, 0, sizeof(D3DVERTEX), (size_t)(offsetof(D3DVERTEX, nz)));
+        gfx_AttribEnable(attribute_v_glow, 1);
     }
     if (attribute_v_lmSurf >= 0) {
-        glVertexAttribPointer(attribute_v_lmSurf, 1, GL_FLOAT, GL_FALSE, sizeof(D3DVERTEX), (GLvoid*)offsetof(D3DVERTEX, ny));
-        glEnableVertexAttribArray(attribute_v_lmSurf);
+        gfx_VertexAttrib(attribute_v_lmSurf, 1, GFX_ATTR_FLOAT, 0, sizeof(D3DVERTEX), (size_t)(offsetof(D3DVERTEX, ny)));
+        gfx_AttribEnable(attribute_v_lmSurf, 1);
     }
     
     return 1;
@@ -1666,12 +1636,12 @@ int std3D_EndScene()
         return 1;
     }
 
-    glDisableVertexAttribArray(attribute_v_uv);
-    if (attribute_v_invz >= 0) glDisableVertexAttribArray(attribute_v_invz); // Added (remaster)
-    if (attribute_v_lmSurf >= 0) glDisableVertexAttribArray(attribute_v_lmSurf); // Added (remaster)
-    if (attribute_v_glow >= 0) glDisableVertexAttribArray(attribute_v_glow); // Added (remaster)
-    glDisableVertexAttribArray(attribute_v_color);
-    glDisableVertexAttribArray(attribute_coord3d);
+    gfx_AttribEnable(attribute_v_uv, 0);
+    if (attribute_v_invz >= 0) gfx_AttribEnable(attribute_v_invz, 0); // Added (remaster)
+    if (attribute_v_lmSurf >= 0) gfx_AttribEnable(attribute_v_lmSurf, 0); // Added (remaster)
+    if (attribute_v_glow >= 0) gfx_AttribEnable(attribute_v_glow, 0); // Added (remaster)
+    gfx_AttribEnable(attribute_v_color, 0);
+    gfx_AttribEnable(attribute_coord3d, 0);
 
     //printf("End draw\n");
     last_tex = NULL;
@@ -1931,14 +1901,14 @@ static void std3D_PresentSWWorld(void)
     glUniform1i(programMenu_uniform_tex, 0);
     glUniform1i(programMenu_uniform_displayPalette, 1);
 
-    glBindBuffer(GL_ARRAY_BUFFER, menu_vbo_all);
-    glBufferData(GL_ARRAY_BUFFER, 4 * sizeof(D3DVERTEX), GL_tmpVertices, GL_STREAM_DRAW);
-    glVertexAttribPointer(programMenu_attribute_coord3d, 3, GL_FLOAT, GL_FALSE, sizeof(D3DVERTEX), (GLvoid*)offsetof(D3DVERTEX, x));
-    glVertexAttribPointer(programMenu_attribute_v_color, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(D3DVERTEX), (GLvoid*)offsetof(D3DVERTEX, color));
-    glVertexAttribPointer(programMenu_attribute_v_uv, 2, GL_FLOAT, GL_FALSE, sizeof(D3DVERTEX), (GLvoid*)offsetof(D3DVERTEX, tu));
-    glEnableVertexAttribArray(programMenu_attribute_coord3d);
-    glEnableVertexAttribArray(programMenu_attribute_v_color);
-    glEnableVertexAttribArray(programMenu_attribute_v_uv);
+    gfx_BufBind(GFX_BUF_VERTEX, menu_vbo_all);
+    gfx_BufData(GFX_BUF_VERTEX, 4 * sizeof(D3DVERTEX), GL_tmpVertices, GFX_STREAM);
+    gfx_VertexAttrib(programMenu_attribute_coord3d, 3, GFX_ATTR_FLOAT, 0, sizeof(D3DVERTEX), (size_t)(offsetof(D3DVERTEX, x)));
+    gfx_VertexAttrib(programMenu_attribute_v_color, 4, GFX_ATTR_UBYTE, 1, sizeof(D3DVERTEX), (size_t)(offsetof(D3DVERTEX, color)));
+    gfx_VertexAttrib(programMenu_attribute_v_uv, 2, GFX_ATTR_FLOAT, 0, sizeof(D3DVERTEX), (size_t)(offsetof(D3DVERTEX, tu)));
+    gfx_AttribEnable(programMenu_attribute_coord3d, 1);
+    gfx_AttribEnable(programMenu_attribute_v_color, 1);
+    gfx_AttribEnable(programMenu_attribute_v_uv, 1);
 
     {
         float scaleX = 1.0 / ((double)Window_xSize / 2.0);
@@ -1960,13 +1930,13 @@ static void std3D_PresentSWWorld(void)
     menu_data_elements[3] = GL_tmpTris[1].v1;
     menu_data_elements[4] = GL_tmpTris[1].v2;
     menu_data_elements[5] = GL_tmpTris[1].v3;
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, menu_ibo_triangle);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, 6 * sizeof(GLushort), menu_data_elements, GL_STREAM_DRAW);
-    glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, 0);
+    gfx_BufBind(GFX_BUF_INDEX, menu_ibo_triangle);
+    gfx_BufData(GFX_BUF_INDEX, 6 * sizeof(GLushort), menu_data_elements, GFX_STREAM);
+    gfx_DrawIndexed16(GFX_TRIANGLES, 6, (size_t)(0));
 
-    glDisableVertexAttribArray(programMenu_attribute_v_uv);
-    glDisableVertexAttribArray(programMenu_attribute_v_color);
-    glDisableVertexAttribArray(programMenu_attribute_coord3d);
+    gfx_AttribEnable(programMenu_attribute_v_uv, 0);
+    gfx_AttribEnable(programMenu_attribute_v_color, 0);
+    gfx_AttribEnable(programMenu_attribute_coord3d, 0);
 }
 #endif
 
@@ -2051,20 +2021,20 @@ static void std3D_DrawCutsceneHD(float x, float y, float w, float h)
     glUniform1i(std3D_uiProgram.uniform_tex, 0);
     gfx_TexBind(0, std3D_cutsceneTex);
 
-    glBindBuffer(GL_ARRAY_BUFFER, menu_vbo_all);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(v), v, GL_STREAM_DRAW);
-    glEnableVertexAttribArray(std3D_uiProgram.attribute_coord3d);
-    glEnableVertexAttribArray(std3D_uiProgram.attribute_v_color);
-    glEnableVertexAttribArray(std3D_uiProgram.attribute_v_uv);
-    glVertexAttribPointer(std3D_uiProgram.attribute_coord3d, 3, GL_FLOAT, GL_FALSE, sizeof(D3DVERTEX), (GLvoid*)offsetof(D3DVERTEX, x));
-    glVertexAttribPointer(std3D_uiProgram.attribute_v_color, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(D3DVERTEX), (GLvoid*)offsetof(D3DVERTEX, color));
-    glVertexAttribPointer(std3D_uiProgram.attribute_v_uv, 2, GL_FLOAT, GL_FALSE, sizeof(D3DVERTEX), (GLvoid*)offsetof(D3DVERTEX, tu));
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, menu_ibo_triangle);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(idx), idx, GL_STREAM_DRAW);
-    glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, 0);
-    glDisableVertexAttribArray(std3D_uiProgram.attribute_coord3d);
-    glDisableVertexAttribArray(std3D_uiProgram.attribute_v_color);
-    glDisableVertexAttribArray(std3D_uiProgram.attribute_v_uv);
+    gfx_BufBind(GFX_BUF_VERTEX, menu_vbo_all);
+    gfx_BufData(GFX_BUF_VERTEX, sizeof(v), v, GFX_STREAM);
+    gfx_AttribEnable(std3D_uiProgram.attribute_coord3d, 1);
+    gfx_AttribEnable(std3D_uiProgram.attribute_v_color, 1);
+    gfx_AttribEnable(std3D_uiProgram.attribute_v_uv, 1);
+    gfx_VertexAttrib(std3D_uiProgram.attribute_coord3d, 3, GFX_ATTR_FLOAT, 0, sizeof(D3DVERTEX), (size_t)(offsetof(D3DVERTEX, x)));
+    gfx_VertexAttrib(std3D_uiProgram.attribute_v_color, 4, GFX_ATTR_UBYTE, 1, sizeof(D3DVERTEX), (size_t)(offsetof(D3DVERTEX, color)));
+    gfx_VertexAttrib(std3D_uiProgram.attribute_v_uv, 2, GFX_ATTR_FLOAT, 0, sizeof(D3DVERTEX), (size_t)(offsetof(D3DVERTEX, tu)));
+    gfx_BufBind(GFX_BUF_INDEX, menu_ibo_triangle);
+    gfx_BufData(GFX_BUF_INDEX, sizeof(idx), idx, GFX_STREAM);
+    gfx_DrawIndexed16(GFX_TRIANGLES, 6, (size_t)(0));
+    gfx_AttribEnable(std3D_uiProgram.attribute_coord3d, 0);
+    gfx_AttribEnable(std3D_uiProgram.attribute_v_color, 0);
+    gfx_AttribEnable(std3D_uiProgram.attribute_v_uv, 0);
 
     gfx_TexBindActive(blank_tex);
     glUseProgram(programMenu);
@@ -2342,47 +2312,19 @@ void std3D_DrawMenu()
 
     D3DVERTEX* vertexes = GL_tmpVertices;
 
-    glBindBuffer(GL_ARRAY_BUFFER, menu_vbo_all);
-    glBufferData(GL_ARRAY_BUFFER, GL_tmpVerticesAmt * sizeof(D3DVERTEX), GL_tmpVertices, GL_STREAM_DRAW);
-    glVertexAttribPointer(
-        programMenu_attribute_coord3d, // attribute
-        3,                 // number of elements per vertex, here (x,y,z)
-        GL_FLOAT,          // the type of each element
-        GL_FALSE,          // normalize fixed-point data?
-        sizeof(D3DVERTEX),                 // data stride
-        (GLvoid*)offsetof(D3DVERTEX, x)                  // offset of first element
-    );
+    gfx_BufBind(GFX_BUF_VERTEX, menu_vbo_all);
+    gfx_BufData(GFX_BUF_VERTEX, GL_tmpVerticesAmt * sizeof(D3DVERTEX), GL_tmpVertices, GFX_STREAM);
+    gfx_VertexAttrib(programMenu_attribute_coord3d, 3, GFX_ATTR_FLOAT, 0, sizeof(D3DVERTEX), (size_t)(offsetof(D3DVERTEX, x)));
     
-    glVertexAttribPointer(
-        programMenu_attribute_v_color, // attribute
-        4,                 // number of elements per vertex, here (R,G,B,A)
-        GL_UNSIGNED_BYTE,  // the type of each element
-        GL_TRUE,          // normalize fixed-point data?
-        sizeof(D3DVERTEX),                 // no extra data between each position
-        (GLvoid*)offsetof(D3DVERTEX, color) // offset of first element
-    );
+    gfx_VertexAttrib(programMenu_attribute_v_color, 4, GFX_ATTR_UBYTE, 1, sizeof(D3DVERTEX), (size_t)(offsetof(D3DVERTEX, color)));
 
-    /*glVertexAttribPointer(
-        std3D_texFboStage.attribute_v_light, // attribute
-        1,                 // number of elements per vertex, here (L)
-        GL_FLOAT,  // the type of each element
-        GL_FALSE,          // normalize fixed-point data?
-        sizeof(D3DVERTEX),                 // no extra data between each position
-        (GLvoid*)offsetof(D3DVERTEX, lightLevel) // offset of first element
-    );*/
+    /*gfx_VertexAttrib(std3D_texFboStage.attribute_v_light, 1, GFX_ATTR_FLOAT, 0, sizeof(D3DVERTEX), (size_t)(offsetof(D3DVERTEX, lightLevel)));*/
 
-    glVertexAttribPointer(
-        programMenu_attribute_v_uv,    // attribute
-        2,                 // number of elements per vertex, here (U,V)
-        GL_FLOAT,          // the type of each element
-        GL_FALSE,          // take our values as-is
-        sizeof(D3DVERTEX),                 // no extra data between each position
-        (GLvoid*)offsetof(D3DVERTEX, tu)                  // offset of first element
-    );
+    gfx_VertexAttrib(programMenu_attribute_v_uv, 2, GFX_ATTR_FLOAT, 0, sizeof(D3DVERTEX), (size_t)(offsetof(D3DVERTEX, tu)));
 
-    glEnableVertexAttribArray(programMenu_attribute_coord3d);
-    glEnableVertexAttribArray(programMenu_attribute_v_color);
-    glEnableVertexAttribArray(programMenu_attribute_v_uv);
+    gfx_AttribEnable(programMenu_attribute_coord3d, 1);
+    gfx_AttribEnable(programMenu_attribute_v_color, 1);
+    gfx_AttribEnable(programMenu_attribute_v_uv, 1);
 
     {
 
@@ -2419,16 +2361,16 @@ void std3D_DrawMenu()
         menu_data_elements[(j*3)+2] = tris[j].v3;
     }
 
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, menu_ibo_triangle);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, GL_tmpTrisAmt * 3 * sizeof(GLushort), menu_data_elements, GL_STREAM_DRAW);
+    gfx_BufBind(GFX_BUF_INDEX, menu_ibo_triangle);
+    gfx_BufData(GFX_BUF_INDEX, GL_tmpTrisAmt * 3 * sizeof(GLushort), menu_data_elements, GFX_STREAM);
 
     // Perf: draw the count just uploaded. Asking GL for the buffer's size makes the
     // CPU wait for the GPU, every frame.
-    glDrawElements(GL_TRIANGLES, (GLsizei)(GL_tmpTrisAmt * 3), GL_UNSIGNED_SHORT, 0);
+    gfx_DrawIndexed16(GFX_TRIANGLES, (GLsizei)(GL_tmpTrisAmt * 3), (size_t)(0));
 
-    glDisableVertexAttribArray(programMenu_attribute_v_uv);
-    glDisableVertexAttribArray(programMenu_attribute_v_color);
-    glDisableVertexAttribArray(programMenu_attribute_coord3d);
+    gfx_AttribEnable(programMenu_attribute_v_uv, 0);
+    gfx_AttribEnable(programMenu_attribute_v_color, 0);
+    gfx_AttribEnable(programMenu_attribute_coord3d, 0);
 
     std3D_DrawMapOverlay();
     std3D_DrawUIRenderList();
@@ -2483,38 +2425,17 @@ void std3D_DrawMapOverlay()
     glUniform1i(programMenu_uniform_displayPalette, 1);
 
     D3DVERTEX* vertexes = GL_tmpVertices;
-    glBindBuffer(GL_ARRAY_BUFFER, menu_vbo_all);
-    glBufferData(GL_ARRAY_BUFFER, GL_tmpVerticesAmt * sizeof(D3DVERTEX), GL_tmpVertices, GL_STREAM_DRAW);
-    glVertexAttribPointer(
-        programMenu_attribute_coord3d, // attribute
-        3,                 // number of elements per vertex, here (x,y,z)
-        GL_FLOAT,          // the type of each element
-        GL_FALSE,          // normalize fixed-point data?
-        sizeof(D3DVERTEX),                 // data stride
-        (GLvoid*)offsetof(D3DVERTEX, x)                  // offset of first element
-    );
+    gfx_BufBind(GFX_BUF_VERTEX, menu_vbo_all);
+    gfx_BufData(GFX_BUF_VERTEX, GL_tmpVerticesAmt * sizeof(D3DVERTEX), GL_tmpVertices, GFX_STREAM);
+    gfx_VertexAttrib(programMenu_attribute_coord3d, 3, GFX_ATTR_FLOAT, 0, sizeof(D3DVERTEX), (size_t)(offsetof(D3DVERTEX, x)));
     
-    glVertexAttribPointer(
-        programMenu_attribute_v_color, // attribute
-        4,                 // number of elements per vertex, here (R,G,B,A)
-        GL_UNSIGNED_BYTE,  // the type of each element
-        GL_TRUE,          // normalize fixed-point data?
-        sizeof(D3DVERTEX),                 // no extra data between each position
-        (GLvoid*)offsetof(D3DVERTEX, color) // offset of first element
-    );
+    gfx_VertexAttrib(programMenu_attribute_v_color, 4, GFX_ATTR_UBYTE, 1, sizeof(D3DVERTEX), (size_t)(offsetof(D3DVERTEX, color)));
 
-    glVertexAttribPointer(
-        programMenu_attribute_v_uv,    // attribute
-        2,                 // number of elements per vertex, here (U,V)
-        GL_FLOAT,          // the type of each element
-        GL_FALSE,          // take our values as-is
-        sizeof(D3DVERTEX),                 // no extra data between each position
-        (GLvoid*)offsetof(D3DVERTEX, tu)                  // offset of first element
-    );
+    gfx_VertexAttrib(programMenu_attribute_v_uv, 2, GFX_ATTR_FLOAT, 0, sizeof(D3DVERTEX), (size_t)(offsetof(D3DVERTEX, tu)));
 
-    glEnableVertexAttribArray(programMenu_attribute_coord3d);
-    glEnableVertexAttribArray(programMenu_attribute_v_color);
-    glEnableVertexAttribArray(programMenu_attribute_v_uv);
+    gfx_AttribEnable(programMenu_attribute_coord3d, 1);
+    gfx_AttribEnable(programMenu_attribute_v_color, 1);
+    gfx_AttribEnable(programMenu_attribute_v_uv, 1);
 
 
     {
@@ -2552,16 +2473,16 @@ void std3D_DrawMapOverlay()
         menu_data_elements[(j*3)+2] = tris[j].v3;
     }
 
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, menu_ibo_triangle);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, GL_tmpTrisAmt * 3 * sizeof(GLushort), menu_data_elements, GL_STREAM_DRAW);
+    gfx_BufBind(GFX_BUF_INDEX, menu_ibo_triangle);
+    gfx_BufData(GFX_BUF_INDEX, GL_tmpTrisAmt * 3 * sizeof(GLushort), menu_data_elements, GFX_STREAM);
 
     // Perf: draw the count just uploaded. Asking GL for the buffer's size makes the
     // CPU wait for the GPU, every frame.
-    glDrawElements(GL_TRIANGLES, (GLsizei)(GL_tmpTrisAmt * 3), GL_UNSIGNED_SHORT, 0);
+    gfx_DrawIndexed16(GFX_TRIANGLES, (GLsizei)(GL_tmpTrisAmt * 3), (size_t)(0));
 
-    glDisableVertexAttribArray(programMenu_attribute_v_uv);
-    glDisableVertexAttribArray(programMenu_attribute_v_color);
-    glDisableVertexAttribArray(programMenu_attribute_coord3d);
+    gfx_AttribEnable(programMenu_attribute_v_uv, 0);
+    gfx_AttribEnable(programMenu_attribute_v_color, 0);
+    gfx_AttribEnable(programMenu_attribute_coord3d, 0);
 }
 
 void std3D_DrawUIBitmapRGBA(stdBitmap* pBmp, int mipIdx, flex_t dstX, flex_t dstY, rdRect* srcRect, flex_t scaleX, flex_t scaleY, int bAlphaOverwrite, uint8_t color_r, uint8_t color_g, uint8_t color_b, uint8_t color_a)
@@ -2910,47 +2831,19 @@ void std3D_DrawUIRenderList()
     }
 
     rdUITri* tris = GL_tmpUITris;
-    glEnableVertexAttribArray(std3D_uiProgram.attribute_coord3d);
-    glEnableVertexAttribArray(std3D_uiProgram.attribute_v_color);
-    glEnableVertexAttribArray(std3D_uiProgram.attribute_v_uv);
+    gfx_AttribEnable(std3D_uiProgram.attribute_coord3d, 1);
+    gfx_AttribEnable(std3D_uiProgram.attribute_v_color, 1);
+    gfx_AttribEnable(std3D_uiProgram.attribute_v_uv, 1);
 
-    glBindBuffer(GL_ARRAY_BUFFER, menu_vbo_all);
-    glBufferData(GL_ARRAY_BUFFER, GL_tmpUIVerticesAmt * sizeof(D3DVERTEX), GL_tmpUIVertices, GL_STREAM_DRAW);
-    glVertexAttribPointer(
-        std3D_uiProgram.attribute_coord3d, // attribute
-        3,                 // number of elements per vertex, here (x,y,z)
-        GL_FLOAT,          // the type of each element
-        GL_FALSE,          // normalize fixed-point data?
-        sizeof(D3DVERTEX),                 // data stride
-        (GLvoid*)offsetof(D3DVERTEX, x)                  // offset of first element
-    );
+    gfx_BufBind(GFX_BUF_VERTEX, menu_vbo_all);
+    gfx_BufData(GFX_BUF_VERTEX, GL_tmpUIVerticesAmt * sizeof(D3DVERTEX), GL_tmpUIVertices, GFX_STREAM);
+    gfx_VertexAttrib(std3D_uiProgram.attribute_coord3d, 3, GFX_ATTR_FLOAT, 0, sizeof(D3DVERTEX), (size_t)(offsetof(D3DVERTEX, x)));
     
-    glVertexAttribPointer(
-        std3D_uiProgram.attribute_v_color, // attribute
-        4,                 // number of elements per vertex, here (R,G,B,A)
-        GL_UNSIGNED_BYTE,  // the type of each element
-        GL_TRUE,          // normalize fixed-point data?
-        sizeof(D3DVERTEX),                 // no extra data between each position
-        (GLvoid*)offsetof(D3DVERTEX, color) // offset of first element
-    );
+    gfx_VertexAttrib(std3D_uiProgram.attribute_v_color, 4, GFX_ATTR_UBYTE, 1, sizeof(D3DVERTEX), (size_t)(offsetof(D3DVERTEX, color)));
 
-    /*glVertexAttribPointer(
-        std3D_uiProgram.attribute_v_light, // attribute
-        1,                 // number of elements per vertex, here (L)
-        GL_FLOAT,  // the type of each element
-        GL_FALSE,          // normalize fixed-point data?
-        sizeof(D3DVERTEX),                 // no extra data between each position
-        (GLvoid*)offsetof(D3DVERTEX, lightLevel) // offset of first element
-    );*/
+    /*gfx_VertexAttrib(std3D_uiProgram.attribute_v_light, 1, GFX_ATTR_FLOAT, 0, sizeof(D3DVERTEX), (size_t)(offsetof(D3DVERTEX, lightLevel)));*/
 
-    glVertexAttribPointer(
-        std3D_uiProgram.attribute_v_uv,    // attribute
-        2,                 // number of elements per vertex, here (U,V)
-        GL_FLOAT,          // the type of each element
-        GL_FALSE,          // take our values as-is
-        sizeof(D3DVERTEX),                 // no extra data between each position
-        (GLvoid*)offsetof(D3DVERTEX, tu)                  // offset of first element
-    );
+    gfx_VertexAttrib(std3D_uiProgram.attribute_v_uv, 2, GFX_ATTR_FLOAT, 0, sizeof(D3DVERTEX), (size_t)(offsetof(D3DVERTEX, tu)));
     
     //glEnableVertexAttribArray(attribute_v_norm);
 
@@ -2964,8 +2857,8 @@ void std3D_DrawUIRenderList()
         menu_data_elements[(j*3)+2] = tris[j].v3;
     }
 
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, menu_ibo_triangle);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, GL_tmpUITrisAmt * 3 * sizeof(GLushort), menu_data_elements, GL_STREAM_DRAW);
+    gfx_BufBind(GFX_BUF_INDEX, menu_ibo_triangle);
+    gfx_BufData(GFX_BUF_INDEX, GL_tmpUITrisAmt * 3 * sizeof(GLushort), menu_data_elements, GFX_STREAM);
     
     int do_batch = 0;
 
@@ -2997,7 +2890,7 @@ void std3D_DrawUIRenderList()
             if (num_tris_batch)
             {
                 //printf("batch %u~%u\n", last_tex_idx, j);
-                glDrawElements(GL_TRIANGLES, num_tris_batch * 3, GL_UNSIGNED_SHORT, (GLvoid*)((intptr_t)&menu_data_elements[last_tex_idx * 3] - (intptr_t)&menu_data_elements[0]));
+                gfx_DrawIndexed16(GFX_TRIANGLES, num_tris_batch * 3, (size_t)(((intptr_t)&menu_data_elements[last_tex_idx * 3] - (intptr_t)&menu_data_elements[0])));
             }
 
             int tex_id = tris[j].texture;
@@ -3043,15 +2936,15 @@ void std3D_DrawUIRenderList()
 
     if (remaining_batch)
     {
-        glDrawElements(GL_TRIANGLES, remaining_batch * 3, GL_UNSIGNED_SHORT, (GLvoid*)((intptr_t)&menu_data_elements[last_tex_idx * 3] - (intptr_t)&menu_data_elements[0]));
+        gfx_DrawIndexed16(GFX_TRIANGLES, remaining_batch * 3, (size_t)(((intptr_t)&menu_data_elements[last_tex_idx * 3] - (intptr_t)&menu_data_elements[0])));
     }
 
     // Done drawing    
     gfx_TexBindActive(blank_tex_white);
 
-    glDisableVertexAttribArray(std3D_uiProgram.attribute_coord3d);
-    glDisableVertexAttribArray(std3D_uiProgram.attribute_v_color);
-    glDisableVertexAttribArray(std3D_uiProgram.attribute_v_uv);
+    gfx_AttribEnable(std3D_uiProgram.attribute_coord3d, 0);
+    gfx_AttribEnable(std3D_uiProgram.attribute_v_color, 0);
+    gfx_AttribEnable(std3D_uiProgram.attribute_v_uv, 0);
     
     std3D_ResetUIRenderList();
 }
@@ -3163,20 +3056,20 @@ void std3D_DrawSimpleTex(std3DSimpleTexStage* pStage, std3DIntermediateFbo* pFbo
     }
     
     rdTri* tris = GL_tmpTris;
-    glBindBuffer(GL_ARRAY_BUFFER, menu_vbo_all);
-    glBufferData(GL_ARRAY_BUFFER, GL_tmpVerticesAmt * sizeof(D3DVERTEX), GL_tmpVertices, GL_STREAM_DRAW);
+    gfx_BufBind(GFX_BUF_VERTEX, menu_vbo_all);
+    gfx_BufData(GFX_BUF_VERTEX, GL_tmpVerticesAmt * sizeof(D3DVERTEX), GL_tmpVertices, GFX_STREAM);
 
     if (pStage->attribute_coord3d >= 0) {
-        glVertexAttribPointer(pStage->attribute_coord3d, 3, GL_FLOAT, GL_FALSE, sizeof(D3DVERTEX), (GLvoid*)offsetof(D3DVERTEX, x));
-        glEnableVertexAttribArray(pStage->attribute_coord3d);
+        gfx_VertexAttrib(pStage->attribute_coord3d, 3, GFX_ATTR_FLOAT, 0, sizeof(D3DVERTEX), (size_t)(offsetof(D3DVERTEX, x)));
+        gfx_AttribEnable(pStage->attribute_coord3d, 1);
     }
     if (pStage->attribute_v_color >= 0) {
-        glVertexAttribPointer(pStage->attribute_v_color, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(D3DVERTEX), (GLvoid*)offsetof(D3DVERTEX, color));
-        glEnableVertexAttribArray(pStage->attribute_v_color);
+        gfx_VertexAttrib(pStage->attribute_v_color, 4, GFX_ATTR_UBYTE, 1, sizeof(D3DVERTEX), (size_t)(offsetof(D3DVERTEX, color)));
+        gfx_AttribEnable(pStage->attribute_v_color, 1);
     }
     if (pStage->attribute_v_uv >= 0) {
-        glVertexAttribPointer(pStage->attribute_v_uv, 2, GL_FLOAT, GL_FALSE, sizeof(D3DVERTEX), (GLvoid*)offsetof(D3DVERTEX, tu));
-        glEnableVertexAttribArray(pStage->attribute_v_uv);
+        gfx_VertexAttrib(pStage->attribute_v_uv, 2, GFX_ATTR_FLOAT, 0, sizeof(D3DVERTEX), (size_t)(offsetof(D3DVERTEX, tu)));
+        gfx_AttribEnable(pStage->attribute_v_uv, 1);
     }
     
     rdDDrawSurface* last_tex = (rdDDrawSurface*)(intptr_t)-1;
@@ -3189,16 +3082,16 @@ void std3D_DrawSimpleTex(std3DSimpleTexStage* pStage, std3DIntermediateFbo* pFbo
         data_elements[(j*3)+2] = tris[j].v3;
     }
 
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, menu_ibo_triangle);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, GL_tmpTrisAmt * 3 * sizeof(GLushort), data_elements, GL_STREAM_DRAW);
+    gfx_BufBind(GFX_BUF_INDEX, menu_ibo_triangle);
+    gfx_BufData(GFX_BUF_INDEX, GL_tmpTrisAmt * 3 * sizeof(GLushort), data_elements, GFX_STREAM);
 
     // Perf: draw the count just uploaded. Asking GL for the buffer's size makes the
     // CPU wait for the GPU, every frame.
-    glDrawElements(GL_TRIANGLES, (GLsizei)(GL_tmpTrisAmt * 3), GL_UNSIGNED_SHORT, 0);
+    gfx_DrawIndexed16(GFX_TRIANGLES, (GLsizei)(GL_tmpTrisAmt * 3), (size_t)(0));
 
-    if (pStage->attribute_v_uv >= 0) glDisableVertexAttribArray(pStage->attribute_v_uv);
-    if (pStage->attribute_v_color >= 0) glDisableVertexAttribArray(pStage->attribute_v_color);
-    if (pStage->attribute_coord3d >= 0) glDisableVertexAttribArray(pStage->attribute_coord3d);
+    if (pStage->attribute_v_uv >= 0) gfx_AttribEnable(pStage->attribute_v_uv, 0);
+    if (pStage->attribute_v_color >= 0) gfx_AttribEnable(pStage->attribute_v_color, 0);
+    if (pStage->attribute_coord3d >= 0) gfx_AttribEnable(pStage->attribute_coord3d, 0);
     
     //free(data_elements);
         
@@ -3916,8 +3809,8 @@ void std3D_DrawRenderList()
         zoom_yaspect = 1.0;
     }
 
-    glBindBuffer(GL_ARRAY_BUFFER, world_vbo_all);
-    glBufferData(GL_ARRAY_BUFFER, GL_tmpVerticesAmt * sizeof(D3DVERTEX), vertexes, GL_STREAM_DRAW);
+    gfx_BufBind(GFX_BUF_VERTEX, world_vbo_all);
+    gfx_BufData(GFX_BUF_VERTEX, GL_tmpVerticesAmt * sizeof(D3DVERTEX), vertexes, GFX_STREAM);
     
     glUniform1i(uniform_tex_mode, TEX_MODE_TEST);
     glUniform1i(uniform_blend_mode, 2);
@@ -4144,8 +4037,8 @@ void std3D_DrawRenderList()
             world_data_elements[(j*3)+1] = world_data_elements[(j*3)+2] = tris[j].v1; // degenerate: not drawn
     }
 
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, world_ibo_triangle);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, GL_tmpTrisAmt * 3 * sizeof(GLushort), world_data_elements, GL_STREAM_DRAW);
+    gfx_BufBind(GFX_BUF_INDEX, world_ibo_triangle);
+    gfx_BufData(GFX_BUF_INDEX, GL_tmpTrisAmt * 3 * sizeof(GLushort), world_data_elements, GFX_STREAM);
     
     int do_batch = 0;
     
@@ -4239,7 +4132,7 @@ void std3D_DrawRenderList()
             if (num_tris_batch)
             {
                 //printf("batch %u~%u\n", last_tex_idx, j);
-                glDrawElements(GL_TRIANGLES, num_tris_batch * 3, GL_UNSIGNED_SHORT, (GLvoid*)((intptr_t)&world_data_elements[last_tex_idx * 3] - (intptr_t)&world_data_elements[0]));
+                gfx_DrawIndexed16(GFX_TRIANGLES, num_tris_batch * 3, (size_t)(((intptr_t)&world_data_elements[last_tex_idx * 3] - (intptr_t)&world_data_elements[0])));
             }
 
             std3D_DoTex(tex, &tris[j], GL_tmpTrisAmt-j);
@@ -4344,7 +4237,7 @@ void std3D_DrawRenderList()
 
     if (remaining_batch)
     {
-        glDrawElements(GL_TRIANGLES, remaining_batch * 3, GL_UNSIGNED_SHORT, (GLvoid*)((intptr_t)&world_data_elements[last_tex_idx * 3] - (intptr_t)&world_data_elements[0]));
+        gfx_DrawIndexed16(GFX_TRIANGLES, remaining_batch * 3, (size_t)(((intptr_t)&world_data_elements[last_tex_idx * 3] - (intptr_t)&world_data_elements[0])));
     }
 
     std3D_SkinDraw(vertexes, tris, GL_tmpTrisAmt); // Added (remaster): terrain skin
@@ -4362,11 +4255,11 @@ void std3D_DrawRenderList()
         world_data_elements[(j*2)+1] = lines[j].v2;
     }
     
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, world_ibo_triangle);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, GL_tmpLinesAmt * 2 * sizeof(GLushort), world_data_elements, GL_STREAM_DRAW);
+    gfx_BufBind(GFX_BUF_INDEX, world_ibo_triangle);
+    gfx_BufData(GFX_BUF_INDEX, GL_tmpLinesAmt * 2 * sizeof(GLushort), world_data_elements, GFX_STREAM);
 
     // Perf: draw the count just uploaded rather than asking GL for the buffer's size (a GPU wait).
-    glDrawElements(GL_LINES, (GLsizei)(GL_tmpLinesAmt * 2), GL_UNSIGNED_SHORT, 0);
+    gfx_DrawIndexed16(GFX_LINES, (GLsizei)(GL_tmpLinesAmt * 2), (size_t)(0));
 #endif
         
     // Done drawing    

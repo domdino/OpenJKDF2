@@ -72,6 +72,30 @@ void gfx_TexFree(gfxTex* t);
 // Free without touching the caller's handle (where the old code kept the stale number).
 void gfx_TexDelete(gfxTex t);
 
+// Slice 2: buffers, vertex attributes and draws. Like textures, OpenGL's bound-state model is
+// kept (bind a buffer, then fill it; set attribute layouts on the bound vertex buffer), so the
+// renderer's order carries over exactly; a Metal backend tracks the bound state.
+#include <stddef.h>
+typedef uint32_t gfxBuf;
+typedef enum { GFX_BUF_VERTEX, GFX_BUF_INDEX } gfxBufKind;
+typedef enum { GFX_STATIC, GFX_STREAM } gfxBufUsage;
+typedef enum { GFX_ATTR_FLOAT, GFX_ATTR_UBYTE } gfxAttrType;
+typedef enum { GFX_TRIANGLES, GFX_LINES } gfxPrim;
+
+void gfx_VertexArrayInit(void);                      // once, at startup
+gfxBuf gfx_BufCreate(void);
+void gfx_BufBind(gfxBufKind k, gfxBuf b);
+void gfx_BufData(gfxBufKind k, size_t bytes, const void* data, gfxBufUsage u);   // the bound buffer
+void gfx_BufDelete(gfxBuf b);                        // leaves the caller's handle as it was
+// Attribute loc reads comps values of type t (normalised to 0..1 if norm) every stride bytes,
+// from byte offset in the bound vertex buffer.
+void gfx_VertexAttrib(int loc, int comps, gfxAttrType t, int norm, int stride, size_t offset);
+void gfx_AttribEnable(int loc, int on);
+void gfx_AttribConst1f(int loc, float x);            // value for a disabled attribute
+void gfx_AttribConst4f(int loc, float x, float y, float z, float w);
+void gfx_DrawIndexed16(gfxPrim p, int count, size_t byteOffset);   // 16-bit indices, bound index buffer
+void gfx_DrawArrays(gfxPrim p, int first, int count);
+
 #ifdef __cplusplus
 }
 #endif

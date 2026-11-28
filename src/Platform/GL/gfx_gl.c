@@ -166,3 +166,56 @@ void gfx_TexFree(gfxTex* t)
         *t = 0;
     }
 }
+
+// ---- slice 2: buffers, vertex attributes, draws ----------------------------------------
+
+static GLenum gfx_GlBufTarget(gfxBufKind k) { return k == GFX_BUF_INDEX ? GL_ELEMENT_ARRAY_BUFFER : GL_ARRAY_BUFFER; }
+static GLenum gfx_GlPrim(gfxPrim p) { return p == GFX_LINES ? GL_LINES : GL_TRIANGLES; }
+
+void gfx_VertexArrayInit(void)
+{
+    GLuint vao = 0;
+    glGenVertexArrays(1, &vao);
+    glBindVertexArray(vao);
+}
+
+gfxBuf gfx_BufCreate(void)
+{
+    GLuint b = 0;
+    glGenBuffers(1, &b);
+    return b;
+}
+
+void gfx_BufBind(gfxBufKind k, gfxBuf b) { glBindBuffer(gfx_GlBufTarget(k), b); }
+
+void gfx_BufData(gfxBufKind k, size_t bytes, const void* data, gfxBufUsage u)
+{
+    glBufferData(gfx_GlBufTarget(k), (GLsizeiptr)bytes, data, u == GFX_STATIC ? GL_STATIC_DRAW : GL_STREAM_DRAW);
+}
+
+void gfx_BufDelete(gfxBuf b)
+{
+    GLuint id = b;
+    if (id) glDeleteBuffers(1, &id);
+}
+
+void gfx_VertexAttrib(int loc, int comps, gfxAttrType t, int norm, int stride, size_t offset)
+{
+    glVertexAttribPointer(loc, comps, t == GFX_ATTR_UBYTE ? GL_UNSIGNED_BYTE : GL_FLOAT, norm ? GL_TRUE : GL_FALSE,
+                          stride, (const GLvoid*)offset);
+}
+
+void gfx_AttribEnable(int loc, int on)
+{
+    if (on) glEnableVertexAttribArray(loc); else glDisableVertexAttribArray(loc);
+}
+
+void gfx_AttribConst1f(int loc, float x) { glVertexAttrib1f(loc, x); }
+void gfx_AttribConst4f(int loc, float x, float y, float z, float w) { glVertexAttrib4f(loc, x, y, z, w); }
+
+void gfx_DrawIndexed16(gfxPrim p, int count, size_t byteOffset)
+{
+    glDrawElements(gfx_GlPrim(p), count, GL_UNSIGNED_SHORT, (const GLvoid*)byteOffset);
+}
+
+void gfx_DrawArrays(gfxPrim p, int first, int count) { glDrawArrays(gfx_GlPrim(p), first, count); }

@@ -91,7 +91,7 @@ That breaks down into concrete engine work:
 - [ ] Metal tuning: effects in tile memory, temporal MetalFX
 - [x] Procedural computer screens: displays glow with scanlines and a rolling refresh band, computer banks blink
 - [x] Procedural grass blades on Katarn's farm: tufts in the green patches, lit like the ground, moving in the wind ([plan](../docs/stage3-grass-plan.md))
-- [x] Rain on the storm levels: falls around the camera, stops under roofs and indoors (splashes and wet ground still to do)
+- [x] Rain on the storm levels: falls around the camera, splashes, soaks and ripples the open ground, stops under roofs and indoors
 
 ### Stage 4 checklist
 

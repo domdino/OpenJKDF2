@@ -49,6 +49,8 @@ struct U {
     float u_pplAtten;
     float u_pplSpecular;
     float u_pplWetness;
+    float4 u_rainRect;
+    float u_rainWet;
     float3 u_screenTint;
     float u_fixtureBloom;
     int u_pplNumGlow;
@@ -140,6 +142,8 @@ struct FOut {
 #define u_pplAtten (gfxU->u_pplAtten)
 #define u_pplSpecular (gfxU->u_pplSpecular)
 #define u_pplWetness (gfxU->u_pplWetness)
+#define u_rainRect (gfxU->u_rainRect)
+#define u_rainWet (gfxU->u_rainWet)
 #define u_screenTint (gfxU->u_screenTint)
 #define u_fixtureBloom (gfxU->u_fixtureBloom)
 #define u_pplNumGlow (gfxU->u_pplNumGlow)
@@ -323,6 +327,8 @@ void run()
 #undef u_pplAtten
 #undef u_pplSpecular
 #undef u_pplWetness
+#undef u_rainRect
+#undef u_rainWet
 #undef u_screenTint
 #undef u_fixtureBloom
 #undef u_pplNumGlow
@@ -353,8 +359,8 @@ void run()
 #undef GFX_DFDY
 vertex V2F vmain(VIn in [[stage_in]],
                  constant U& u [[buffer(1)]],
-                 texture2d<float> grassMap [[texture(10)]],
-                 sampler grassMapS [[sampler(10)]])
+                 texture2d<float> grassMap [[texture(11)]],
+                 sampler grassMapS [[sampler(11)]])
 {
     VCtx c;
     c.gfxU = &u;
@@ -426,6 +432,8 @@ vertex V2F vmain(VIn in [[stage_in]],
 #define u_pplAtten (gfxU->u_pplAtten)
 #define u_pplSpecular (gfxU->u_pplSpecular)
 #define u_pplWetness (gfxU->u_pplWetness)
+#define u_rainRect (gfxU->u_rainRect)
+#define u_rainWet (gfxU->u_rainWet)
 #define u_screenTint (gfxU->u_screenTint)
 #define u_fixtureBloom (gfxU->u_fixtureBloom)
 #define u_pplNumGlow (gfxU->u_pplNumGlow)
@@ -466,6 +474,8 @@ struct FCtx {
     sampler worldPaletteLightsS;
     texture2d<float> displacement_map;
     sampler displacement_mapS;
+    texture2d<float> rainMap;
+    sampler rainMapS;
     texture2d<float> texOrm;
     sampler texOrmS;
     texture2d<float> texNormal;
@@ -1069,6 +1079,17 @@ void run()
     float mat_rough = clamp(mat_orm.g * (1.0 - 0.6 * clamp(u_pplWetness, 0.0, 1.0)), 0.04, 1.0);
     
     
+    float rainWet = 0.0;
+    if (u_rainWet > 0.0 && u_ppl != 0 && INVZ > 0.0 && u_worldSpace < 3)
+    {
+        float2 ruv = (wpos.xy - u_rainRect.xy) * u_rainRect.zw;
+        float top = (ruv.x > 0.0 && ruv.y > 0.0 && ruv.x < 1.0 && ruv.y < 1.0) ? rainMap.sample(rainMapS, ruv, level(0.0)).r : -100.0;
+        float up = dot(ppl_N, normalize(u_skyWZ));
+        rainWet = u_rainWet * smoothstep(-0.03, -0.008, wpos.z - top) * smoothstep(0.55, 0.85, up);
+        mat_rough = mix(mat_rough, 0.07, 0.85 * rainWet);
+    }
+    
+    
     if (u_hasNormal != 0 && u_worldSpace < 3) 
     {
         float3 tn = texNormal.sample(texNormalS, uvp).xyz * 2.0 - 1.0;
@@ -1079,6 +1100,30 @@ void run()
         float3 B = dp2perp * duv1.y + dp1perp * duv2.y;
         float invmax = rsqrt(max(dot(T, T), dot(B, B)) + 1e-12);
         ppl_N = normalize(float3x3(T * invmax, B * invmax, ppl_N) * tn);
+    }
+
+    
+    
+    
+    if (rainWet > 0.01)
+    {
+        float2 rp = wpos.xy * 90.0;
+        float2 rc = floor(rp);
+        float2 grad = float2(0.0);
+        for (int i = 0; i < 2; i++)
+        for (int j = 0; j < 2; j++)
+        {
+            float2 cell = rc + float2(float(i), float(j)) - float2(0.5);
+            float2 h = float2(fract(sin(dot(cell, float2(127.1, 311.7))) * 43758.5453), fract(sin(dot(cell, float2(269.5, 183.3))) * 43758.5453));
+            float2 o = rp - (cell + h);
+            float d = length(o);
+            float t = fract(u_time * 1.1 + h.x * 7.3);
+            float rr = t * 0.8;
+            float ring = sin((d - rr) * 28.0) * exp(-pow((d - rr) * 7.0, 2.0)) * (1.0 - t) * step(d, 1.0);
+            grad += (d > 1e-3 ? o / d : float2(0.0)) * ring;
+        }
+        float near = 1.0 - smoothstep(0.0015, 0.005, wpix);
+        ppl_N = normalize(ppl_N + (grad.x * u_skyWX + grad.y * u_skyWY) * 0.3 * rainWet * near);
     }
 
     
@@ -1353,6 +1398,7 @@ if (saberRgbEnabled != 0)
     
     
     if (u_worldSpace >= 3) main_color.rgb *= mix(0.5, 1.25, clamp(f_rockN.x, 0.0, 1.0));
+    main_color.rgb *= 1.0 - 0.3 * rainWet;   
     
     if (u_surfFx == 4 && u_worldSpace < 3 && u_ppl != 0)
     {
@@ -1546,6 +1592,8 @@ fragColorEmiss = finalEmiss;
 #undef u_pplAtten
 #undef u_pplSpecular
 #undef u_pplWetness
+#undef u_rainRect
+#undef u_rainWet
 #undef u_screenTint
 #undef u_fixtureBloom
 #undef u_pplNumGlow
@@ -1586,18 +1634,20 @@ fragment FOut fmain(V2F in [[stage_in]],
                    sampler worldPaletteLightsS [[sampler(3)]],
                    texture2d<float> displacement_map [[texture(4)]],
                    sampler displacement_mapS [[sampler(4)]],
-                   texture2d<float> texOrm [[texture(5)]],
-                   sampler texOrmS [[sampler(5)]],
-                   texture2d<float> texNormal [[texture(6)]],
-                   sampler texNormalS [[sampler(6)]],
-                   texture2d<float> u_skyPano [[texture(7)]],
-                   sampler u_skyPanoS [[sampler(7)]],
-                   texture2d<float> u_lmAtlas [[texture(8)]],
-                   sampler u_lmAtlasS [[sampler(8)]],
-                   texture2d<float> u_lmData [[texture(9)]],
-                   sampler u_lmDataS [[sampler(9)]],
-                   texture2d<float> grassMap [[texture(10)]],
-                   sampler grassMapS [[sampler(10)]])
+                   texture2d<float> rainMap [[texture(5)]],
+                   sampler rainMapS [[sampler(5)]],
+                   texture2d<float> texOrm [[texture(6)]],
+                   sampler texOrmS [[sampler(6)]],
+                   texture2d<float> texNormal [[texture(7)]],
+                   sampler texNormalS [[sampler(7)]],
+                   texture2d<float> u_skyPano [[texture(8)]],
+                   sampler u_skyPanoS [[sampler(8)]],
+                   texture2d<float> u_lmAtlas [[texture(9)]],
+                   sampler u_lmAtlasS [[sampler(9)]],
+                   texture2d<float> u_lmData [[texture(10)]],
+                   sampler u_lmDataS [[sampler(10)]],
+                   texture2d<float> grassMap [[texture(11)]],
+                   sampler grassMapS [[sampler(11)]])
 {
     FCtx c;
     c.gfxU = &u;
@@ -1611,6 +1661,8 @@ fragment FOut fmain(V2F in [[stage_in]],
     c.worldPaletteLightsS = worldPaletteLightsS;
     c.displacement_map = displacement_map;
     c.displacement_mapS = displacement_mapS;
+    c.rainMap = rainMap;
+    c.rainMapS = rainMapS;
     c.texOrm = texOrm;
     c.texOrmS = texOrmS;
     c.texNormal = texNormal;

@@ -101,6 +101,32 @@ void run()
     float ground = (muv.x > 0.0 && muv.y > 0.0 && muv.x < 1.0 && muv.y < 1.0) ? rainMap.sample(rainMapS, muv, level(0.0)).r : -100.0;
     
     
+    
+    if (u_rainFar.z > 0.5)
+    {
+        const float DUR = 0.15;
+        float life = (ground - z) / (SPEED * DUR);
+        float ks = (rank < u_rain.x && ground > -50.0 && life >= 0.0 && life < 1.0) ? 1.0 : 0.0;
+        float3 rightW = normalize(float3(u_axX.x, u_axY.x, u_axZ.x));   
+        float sw = mix(0.0025, 0.009, life), sh = mix(0.0015, 0.005, life);
+        float3 sp = float3(xy, ground + 0.0008) + rightW * (v_uv.x * sw) + float3(0.0, 0.0, (1.0 - v_uv.y) * sh);
+        float3 sd = sp - u_cam;
+        float3 sc = sd.x * u_axX + sd.y * u_axY + sd.z * u_axZ;
+        float sdist = length(sc);
+        ks *= 1.0 - smoothstep(0.25, 0.4, sdist);
+        if (ks < 0.5) sc = float3(0.0, -1e3, 0.0);
+        f_a = ks * u_rain.w * 1.4 * pow(1.0 - life, 1.5) * smoothstep(0.02, 0.06, sdist);
+        f_c = float2(v_uv.x, v_uv.y + 2.0);   
+        f_depth = sc.y;
+        float sf = u_proj.z, sfar = u_far;
+        gl_Position = float4(((2.0 * u_proj.x / u_screen.x - 1.0) * sc.y + 2.0 * sf * sc.x / u_screen.x) * sfar,
+                           ((1.0 - 2.0 * u_proj.y / u_screen.y) * sc.y + 2.0 * sf * sc.z / u_screen.y) * sfar,
+                           -1.0, sc.y * sfar);
+        return;
+    }
+
+    
+    
     float keep = (rank < u_rain.x && z > ground + 0.012 && layer * colFade > 0.0) ? 1.0 : 0.0;
     float zb = max(z - LEN, ground + 0.008);
     float3 top = float3(xy, z);
@@ -207,6 +233,13 @@ void run()
     {
         float sd = abs(sceneDepth.sample(sceneDepthS, gl_FragCoord.xy * u_posTest.xy).z);
         if (sd > 1e-4 && f_depth > sd * 1.004 + 0.001) discard_fragment();
+    }
+    if (f_c.y > 1.5)   
+    {
+        float y = f_c.y - 2.0;   
+        float a = (1.0 - f_c.x * f_c.x) * y * y;
+        fragColor = float4(u_rainCol * 1.15, clamp(f_a * a, 0.0, 1.0));
+        return;
     }
     float across = 1.0 - abs(f_c.x);
     float along = smoothstep(0.0, 0.35, f_c.y) * (1.0 - smoothstep(0.75, 1.0, f_c.y));

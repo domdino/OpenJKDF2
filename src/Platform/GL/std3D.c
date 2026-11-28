@@ -246,12 +246,13 @@ static GLuint std3D_grassFieldVbo = 0;      // the blade field (built once): see
 static GLsizei std3D_grassFieldVerts = 0;
 static int std3D_grassFrame = -1;           // drawn once a frame
 static GLint attribute_v_normal = -1, uniform_grass = -1, uniform_grassMap = -1, uniform_grassRect = -1;
+static GLint uniform_rainWet = -1, uniform_rainMap = -1, uniform_rainRect = -1; // Added (remaster): soaked ground
 // Added (remaster): rain (tools/lightbake/rain.py, rain_v.glsl): the level's shelter map and a field of
 // streaks drawn around the camera at the start of the effect chain, with the last world camera.
 static gfxTex std3D_rainMapTex = 0;
 static float std3D_rainRect[4];
 static GLuint programRain = 0, std3D_rainVbo = 0;
-static GLsizei std3D_rainVerts = 0;
+static GLsizei std3D_rainVerts = 0, std3D_rainVertsNear = 0;
 static GLint rainU_cam = -1, rainU_axX = -1, rainU_axY = -1, rainU_axZ = -1, rainU_proj = -1, rainU_screen = -1,
              rainU_far = -1, rainU_time = -1, rainU_rain = -1, rainU_rect = -1, rainU_map = -1, rainU_col = -1, rainU_rainFar = -1;
 static GLint rainA_coord = -1, rainA_uv = -1, rainA_rank = -1, rainU_pos = -1, rainU_posTest = -1;
@@ -800,6 +801,9 @@ int init_resources()
     uniform_grass = std3D_tryFindUniform(programDefault, "u_grass"); // Added (remaster): grass tiles, wind
     uniform_grassMap = std3D_tryFindUniform(programDefault, "grassMap");
     uniform_grassRect = std3D_tryFindUniform(programDefault, "u_grassRect");
+    uniform_rainWet = std3D_tryFindUniform(programDefault, "u_rainWet");
+    uniform_rainMap = std3D_tryFindUniform(programDefault, "rainMap");
+    uniform_rainRect = std3D_tryFindUniform(programDefault, "u_rainRect");
     uniform_lmOn = std3D_tryFindUniform(programDefault, "u_lmOn");
     uniform_lmAtlas = std3D_tryFindUniform(programDefault, "u_lmAtlas");
     uniform_lmData = std3D_tryFindUniform(programDefault, "u_lmData");
@@ -1308,6 +1312,7 @@ static void std3D_RainField(void)
     gfx_BufData(GFX_BUF_VERTEX, (size_t)n * 6 * 6 * sizeof(float), v, GFX_STATIC);
     gfx_BufBind(GFX_BUF_VERTEX, world_vbo_all);
     std3D_rainVerts = n * 6;
+    std3D_rainVertsNear = nNear * 6;
     free(v);
 }
 
@@ -1355,7 +1360,7 @@ static void std3D_DrawRain(std3DIntermediateFbo* pOut)
     float amount = sithAtmos_rain * jkPlayer_rain;
     gfx_Uniform4f(rainU_rain, amount > 1.0f ? 1.0f : amount, STD3D_RAIN_TILE, STD3D_RAIN_COLUMN, 0.35f + 0.25f * (amount > 1.0f ? 1.0f : amount));
     gfx_Uniform4f(rainU_rect, std3D_rainRect[0], std3D_rainRect[1], std3D_rainRect[2], std3D_rainRect[3]);
-    gfx_Uniform4f(rainU_rainFar, STD3D_RAIN_TILE_FAR, STD3D_RAIN_COLUMN_FAR, 0.0f, 0.0f);
+    gfx_Uniform4f(rainU_rainFar, STD3D_RAIN_TILE_FAR, STD3D_RAIN_COLUMN_FAR, 0.0f, 0.0f);   // z: 0 = streaks
     gfx_Uniform3f(rainU_col, 0.62f, 0.66f, 0.72f);
     gfx_TexBind(10, std3D_rainMapTex);
     gfx_Uniform1i(rainU_map, 10);
@@ -1368,6 +1373,9 @@ static void std3D_DrawRain(std3DIntermediateFbo* pOut)
     gfx_AttribEnable(rainA_uv, 1);
     gfx_AttribEnable(rainA_rank, 1);
     gfx_DrawArrays(GFX_TRIANGLES, 0, std3D_rainVerts);
+    // Splashes where the near layer's drops land (rain_v.glsl): the near layer again, as splashes.
+    gfx_Uniform4f(rainU_rainFar, STD3D_RAIN_TILE_FAR, STD3D_RAIN_COLUMN_FAR, 1.0f, 0.0f);
+    gfx_DrawArrays(GFX_TRIANGLES, 0, std3D_rainVertsNear);
     gfx_BufBind(GFX_BUF_VERTEX, world_vbo_all);
     gfx_DepthWrite(1);
     gfx_DepthTest(GFX_DEPTH_LESS);
@@ -4303,6 +4311,16 @@ void std3D_DrawRenderList()
                 }
             }
             gfx_Uniform1f(uniform_pplWetness, jkPlayer_wetness);
+            { // Added (remaster): where it rains, soaked ground (default_f.glsl) from the shelter map
+                float rw = (std3D_rainMapTex && jkPlayer_bRain) ? sithAtmos_rain * jkPlayer_rain : 0.0f;
+                gfx_Uniform1f(uniform_rainWet, rw > 1.0f ? 1.0f : rw);
+                if (rw > 0.0f) {
+                    gfx_TexBind(12, std3D_rainMapTex);
+                    gfx_Uniform1i(uniform_rainMap, 12);
+                    gfx_Uniform4f(uniform_rainRect, std3D_rainRect[0], std3D_rainRect[1], std3D_rainRect[2], std3D_rainRect[3]);
+                    gfx_TexUnit(0);
+                }
+            }
 
             // Glow lights: gathered once per frame (nearest in visible sectors), reused by
             // every world draw in that frame.

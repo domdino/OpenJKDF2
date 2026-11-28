@@ -18,6 +18,13 @@ void main(void)
         float sd = abs(texture(sceneDepth, gl_FragCoord.xy * u_posTest.xy).z);
         if (sd > 1e-4 && f_depth > sd * 1.004 + 0.001) discard;
     }
+    if (f_c.y > 1.5)   // a splash: a soft burst, brightest at its base
+    {
+        float y = f_c.y - 2.0;   // 0 top, 1 base
+        float a = (1.0 - f_c.x * f_c.x) * y * y;
+        fragColor = vec4(u_rainCol * 1.15, clamp(f_a * a, 0.0, 1.0));
+        return;
+    }
     float across = 1.0 - abs(f_c.x);
     float along = smoothstep(0.0, 0.35, f_c.y) * (1.0 - smoothstep(0.75, 1.0, f_c.y));
     fragColor = vec4(u_rainCol, clamp(f_a * across * along, 0.0, 1.0));

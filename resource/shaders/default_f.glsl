@@ -93,6 +93,9 @@ uniform vec4 u_pplProj;                 // half screen width, half screen height
 uniform vec4 u_pplScreen;               // canvas width, canvas height, framebuffer width, height
 uniform float u_pplSpecular;            // overall highlight strength
 uniform float u_pplWetness;             // 0 = matte, 1 = soaked
+uniform sampler2D rainMap;               // Added (remaster): the level's shelter map (tools/lightbake/rain.py)
+uniform vec4 u_rainRect;                 // Added (remaster): its origin x, y and 1 / its size x, y
+uniform float u_rainWet;                 // Added (remaster): how hard it's raining here (0 = not)
 uniform vec3 u_screenTint;              // Added (remaster): 1997 screen tint as a colour multiplier (std3D)
 uniform float u_fixtureBloom;           // Added (remaster): bright light fixtures feed bloom (r_fixtureBloom)
 uniform int u_pplNumGlow;               // glow lights: static lights at glowing surfaces
@@ -666,6 +669,17 @@ void main(void)
     float mat_metal = mat_orm.b;
     // r_wetness makes the whole world somewhat smoother (wet), on top of the material.
     float mat_rough = clamp(mat_orm.g * (1.0 - 0.6 * clamp(u_pplWetness, 0.0, 1.0)), 0.04, 1.0);
+    // Added (remaster): where it rains, floors open to the sky (the top surface in the shelter map,
+    // facing up) get soaked: much smoother (so they reflect), darker, and rippled by the drops (below).
+    float rainWet = 0.0;
+    if (u_rainWet > 0.0 && u_ppl != 0 && INVZ > 0.0 && u_worldSpace < 3)
+    {
+        vec2 ruv = (wpos.xy - u_rainRect.xy) * u_rainRect.zw;
+        float top = (ruv.x > 0.0 && ruv.y > 0.0 && ruv.x < 1.0 && ruv.y < 1.0) ? textureLod(rainMap, ruv, 0.0).r : -100.0;
+        float up = dot(ppl_N, normalize(u_skyWZ));
+        rainWet = u_rainWet * smoothstep(-0.03, -0.008, wpos.z - top) * smoothstep(0.55, 0.85, up);
+        mat_rough = mix(mat_rough, 0.07, 0.85 * rainWet);
+    }
     // Normal map: bend the face normal with a tangent frame built from screen derivatives
     // of position and UV (no tangents in the vertex data).
     if (u_hasNormal != 0 && u_worldSpace < 3) // Added (remaster): not on grass (no frame on an edge-on blade)
@@ -678,6 +692,30 @@ void main(void)
         vec3 B = dp2perp * duv1.y + dp1perp * duv2.y;
         float invmax = inversesqrt(max(dot(T, T), dot(B, B)) + 1e-12);
         ppl_N = normalize(mat3(T * invmax, B * invmax, ppl_N) * tn);
+    }
+
+    // Added (remaster): rain ripples on soaked floors: in cells about 11 cm across, rings spread from
+    // a random point each, one after another, bending the normal (so the reflections shimmer).
+    // Faded out with distance before they'd shimmer into noise.
+    if (rainWet > 0.01)
+    {
+        vec2 rp = wpos.xy * 90.0;
+        vec2 rc = floor(rp);
+        vec2 grad = vec2(0.0);
+        for (int i = 0; i < 2; i++)
+        for (int j = 0; j < 2; j++)
+        {
+            vec2 cell = rc + vec2(float(i), float(j)) - vec2(0.5);
+            vec2 h = vec2(fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453), fract(sin(dot(cell, vec2(269.5, 183.3))) * 43758.5453));
+            vec2 o = rp - (cell + h);
+            float d = length(o);
+            float t = fract(u_time * 1.1 + h.x * 7.3);
+            float rr = t * 0.8;
+            float ring = sin((d - rr) * 28.0) * exp(-pow((d - rr) * 7.0, 2.0)) * (1.0 - t) * step(d, 1.0);
+            grad += (d > 1e-3 ? o / d : vec2(0.0)) * ring;
+        }
+        float near = 1.0 - smoothstep(0.0015, 0.005, wpix);
+        ppl_N = normalize(ppl_N + (grad.x * u_skyWX + grad.y * u_skyWY) * 0.3 * rainWet * near);
     }
 
     // Added (remaster): water. Its own rippling normal (on near-level faces), smooth and
@@ -952,6 +990,7 @@ if (saberRgbEnabled != 0)
     // Added (remaster): grass blades darken towards the root (self-shadowed in the turf) and catch
     // a little more light at the tip.
     if (u_worldSpace >= 3) main_color.rgb *= mix(0.5, 1.25, clamp(f_rockN.x, 0.0, 1.0));
+    main_color.rgb *= 1.0 - 0.3 * rainWet;   // Added (remaster): soaked ground is darker
     // Added (remaster): grass ground (u_surfFx 4) turns to dark turf under the blades.
     if (u_surfFx == 4 && u_worldSpace < 3 && u_ppl != 0)
     {

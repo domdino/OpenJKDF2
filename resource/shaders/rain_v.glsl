@@ -14,7 +14,7 @@ uniform vec4 u_screen;       // canvas width, height
 uniform float u_far;
 uniform float u_time;
 uniform vec4 u_rain;         // how much rain (0..1), near tile size, near column height (world units), brightness
-uniform vec4 u_rainFar;      // far layer: tile size, column height
+uniform vec4 u_rainFar;      // far layer: tile size, column height; z: 1 = draw splashes instead of streaks
 uniform vec4 u_rainRect;     // shelter map origin x, y and 1 / its size x, y
 uniform sampler2D rainMap;   // highest solid surface at each spot
 out float f_a;
@@ -42,6 +42,32 @@ void main(void)
                       : 1.0 - smoothstep(0.42 * T, 0.5 * T, rxy);
     vec2 muv = (xy - u_rainRect.xy) * u_rainRect.zw;
     float ground = (muv.x > 0.0 && muv.y > 0.0 && muv.x < 1.0 && muv.y < 1.0) ? textureLod(rainMap, muv, 0.0).r : -100.0;
+    // Splashes (a second draw of the near layer): each drop makes a small splash where it lands, for
+    // 0.15 s after it reaches the ground (it keeps falling unseen below it until it wraps round),
+    // a little burst facing the camera that widens and fades. Near the camera only.
+    if (u_rainFar.z > 0.5)
+    {
+        const float DUR = 0.15;
+        float life = (ground - z) / (SPEED * DUR);
+        float ks = (rank < u_rain.x && ground > -50.0 && life >= 0.0 && life < 1.0) ? 1.0 : 0.0;
+        vec3 rightW = normalize(vec3(u_axX.x, u_axY.x, u_axZ.x));   // the camera's right, in the world
+        float sw = mix(0.0025, 0.009, life), sh = mix(0.0015, 0.005, life);
+        vec3 sp = vec3(xy, ground + 0.0008) + rightW * (v_uv.x * sw) + vec3(0.0, 0.0, (1.0 - v_uv.y) * sh);
+        vec3 sd = sp - u_cam;
+        vec3 sc = sd.x * u_axX + sd.y * u_axY + sd.z * u_axZ;
+        float sdist = length(sc);
+        ks *= 1.0 - smoothstep(0.25, 0.4, sdist);
+        if (ks < 0.5) sc = vec3(0.0, -1e3, 0.0);
+        f_a = ks * u_rain.w * 1.4 * pow(1.0 - life, 1.5) * smoothstep(0.02, 0.06, sdist);
+        f_c = vec2(v_uv.x, v_uv.y + 2.0);   // y past 2 tells the fragment shader it's a splash
+        f_depth = sc.y;
+        float sf = u_proj.z, sfar = u_far;
+        gl_Position = vec4(((2.0 * u_proj.x / u_screen.x - 1.0) * sc.y + 2.0 * sf * sc.x / u_screen.x) * sfar,
+                           ((1.0 - 2.0 * u_proj.y / u_screen.y) * sc.y + 2.0 * sf * sc.z / u_screen.y) * sfar,
+                           -1.0, sc.y * sfar);
+        return;
+    }
+
     // Streaks stop a few cm above the surface they fall onto: right on it, a roof seen from below
     // (a slab with no thickness) would be at the same depth as the drops' ends and let them through.
     float keep = (rank < u_rain.x && z > ground + 0.012 && layer * colFade > 0.0) ? 1.0 : 0.0;

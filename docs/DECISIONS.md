@@ -813,3 +813,8 @@ Dom: "let's move to Metal" / "whatever makes sense": stages 1 and 2 of docs/meta
 - Checks: a 1997-setup save restored with the remaster look now matches a fresh start (mean difference 1.48 on OpenGL and Metal, i.e. noise; 62.3 before the fix); a same-setup round trip is still exact (0.77); an old-format save still restores as before (0.09).
 - Old saves can't be repaired (they don't say which material was in which slot). Dom's 08:19 autosave stays wrong: start the level once to replace it. Every save from now on survives content changes.
 - Also: Dom's controller jump moved from Y to A (A was "use last item", now on Y). That's in his player profile (Dom.plr, not in git), main and Travel copies.
+
+### Aim zoom on the left trigger (2026-11-28)
+- Dom: left trigger to zoom in slightly like GTA, right trigger to shoot (both triggers fired before: right = fire, left = alt-fire). Holding the left trigger now eases the first-person view in to `g_aimZoom` x the FOV (default 0.7; 1 turns it off) over about 0.18 s with a smoothstep, and back out on release (`sithCamera_AimZoom`, run with the first-person camera each frame). The engine's own zoom (sithCamera_SetZoom/UpdateZoom) is the Mysteries of the Sith scope and binocular system, so this is separate and steps aside while that one is active. The held weapon scales with the view, which reads like raising it to aim. docs/screenshots/aim-zoom.jpg.
+- Alt-fire moved to the left bumper (it was "previous weapon"; the right bumper still cycles weapons), in the controller defaults (SDL2/stdControl.c) and in Dom's profile (main and Travel copies, backed up). `CAPTURE_AIMZOOM=1` makes captures act as if the trigger is held.
+- Not done: slower look speed while zoomed (would make aiming finer, as in GTA).

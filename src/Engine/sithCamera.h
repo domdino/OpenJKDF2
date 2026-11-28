@@ -53,6 +53,7 @@ int sithCamera_SetCameraStateFlags(int flags);
 int sithCamera_GetCameraStateFlags();
 void sithCamera_CycleCamera();
 MATH_FUNC void sithCamera_SetZoom(SithCamera *pCamera, flex_t zoomScale, flex_t zoom_2); // MOTS added
+void sithCamera_AimZoom(SithCamera* pCamera); // Added (remaster)
 MATH_FUNC void sithCamera_UpdateZoom(SithCamera *pCamera);
 
 #ifndef __cplusplus

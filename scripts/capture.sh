@@ -22,6 +22,7 @@
 #      CAPTURE_CAMERA (1 = third-person camera, to see Kyle),
 #      CAPTURE_BIN=metal (run the Metal renderer build, OpenJKDF2-Metal.app),
 #      CAPTURE_SAVE=/path/to/file.jks (restore that save once the level is up; e.g. Dom's autosave),
+#      CAPTURE_AIMZOOM=1 (as if the gamepad's left trigger is held: the aim zoom),
 #      CAPTURE_MENU=1 (no level: shoot the main menu CAPTURE_DELAY s after launch; try 25),
 #      CAPTURE_CAMOFF ("x y z", with CAPTURE_CAMERA=1: camera there in Kyle's frame looking at him,
 #      x right, y forward, z up, e.g. "0.25 0.3 0.05" to see the gun in his hand),
@@ -119,6 +120,7 @@ OPENJKDF2_CAPTURE_WEAPON="${CAPTURE_WEAPON:-}" \
 OPENJKDF2_CAPTURE_SEQ="${CAPTURE_SEQ:-}" \
 OPENJKDF2_CAPTURE_SIZE="${CAPTURE_SIZE:-}" \
 OPENJKDF2_CAPTURE_MENU="${CAPTURE_MENU:-}" \
+OPENJKDF2_CAPTURE_AIMZOOM="${CAPTURE_AIMZOOM:-}" \
 OPENJKDF2_CAPTURE_SAVE="$SAVE_ARG" \
     script -q /dev/null "$BIN" $LAUNCH_ARGS \
     < /dev/null > "$OUT_DIR/$NAME.log" 2>&1 || true

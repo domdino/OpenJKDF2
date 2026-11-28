@@ -10,6 +10,7 @@ class JkgmScopedPixelUnpack
 public:
     JkgmScopedPixelUnpack()
     {
+#ifndef OPENJKDF2_METAL // Added (remaster): no OpenGL in the Metal build (the layer packs rows itself)
         glGetIntegerv(GL_UNPACK_ALIGNMENT, &alignment_);
         glGetIntegerv(GL_UNPACK_ROW_LENGTH, &row_length_);
         glGetIntegerv(GL_UNPACK_SKIP_PIXELS, &skip_pixels_);
@@ -18,14 +19,17 @@ public:
         glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
         glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
         glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
+#endif
     }
 
     ~JkgmScopedPixelUnpack()
     {
+#ifndef OPENJKDF2_METAL
         glPixelStorei(GL_UNPACK_ALIGNMENT, alignment_);
         glPixelStorei(GL_UNPACK_ROW_LENGTH, row_length_);
         glPixelStorei(GL_UNPACK_SKIP_PIXELS, skip_pixels_);
         glPixelStorei(GL_UNPACK_SKIP_ROWS, skip_rows_);
+#endif
     }
 
     JkgmScopedPixelUnpack(const JkgmScopedPixelUnpack&) = delete;

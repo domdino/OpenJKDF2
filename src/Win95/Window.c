@@ -64,6 +64,20 @@
 #define SDL_GL_MakeCurrent(pWindow, pCtx)   ((void)0)
 #endif
 
+// Added (remaster): Metal build (OPENJKDF2_METAL, docs/metal-stage3-design.md). No OpenGL
+// context: the graphics layer attaches Metal to the window and presents.
+#ifdef OPENJKDF2_METAL
+#include "Platform/gfx.h"
+#define SDL_GL_SwapWindow(pWindow)          gfx_Present()
+#define SDL_GL_SetSwapInterval(interval)    gfx_SetVsync(interval)
+#define SDL_GL_DestroyContext(pContext)     gfx_WindowDetach()
+#define SDL_GL_MakeCurrent(pWindow, pCtx)   ((void)0)
+#define SDL_GL_CreateContext(pWindow)       ((SDL_GLContext)gfx_WindowAttach(pWindow))
+#define SDL_GL_SetAttribute(attr, value)    ((void)0)
+#undef SDL_WINDOW_OPENGL
+#define SDL_WINDOW_OPENGL                   SDL_WINDOW_METAL
+#endif
+
 #include <string.h>
 
 //#include <GL/glew.h>
@@ -1957,7 +1971,9 @@ int Window_Main_Linux(int argc, char** argv)
 
     Window_RecreateSDL2Window();
 #if !defined(TARGET_ANDROID) && !defined(TARGET_IOS) && !defined(ARCH_WASM) && !defined(RENDER_GL11)
+#ifndef OPENJKDF2_METAL // Added (remaster): no OpenGL context in the Metal build
     glewInit();
+#endif
 #endif
     
     //SDL_RenderClear(displayRenderer);

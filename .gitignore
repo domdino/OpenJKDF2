@@ -158,3 +158,7 @@ CLAUDE.md
 /build_darwin64.log
 /logs/
 __pycache__/
+
+# Added (remaster): Metal build (scripts/build.sh metal)
+OpenJKDF2-Metal.app
+build_metal/*

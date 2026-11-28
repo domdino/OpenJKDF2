@@ -4,6 +4,8 @@
 #
 # Usage: scripts/build.sh          incremental build
 #        scripts/build.sh clean    wipe build_darwin64 first
+#        scripts/build.sh metal    the Metal renderer instead: OpenJKDF2-Metal.app, from build_metal/
+#                                  (docs/metal-stage3-design.md; OpenGL stays the one you play)
 set -e
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -27,9 +29,15 @@ export OPENJKDF2_RELEASE_COMMIT="$(git log -1 --format=%H)"
 export OPENJKDF2_RELEASE_COMMIT_SHORT="$(git rev-parse --short=8 HEAD)"
 export OPENJKDF2_NO_ASAN=1
 
-mkdir -p build_darwin64
-cd build_darwin64
-cmake -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_BUILD_TYPE=Release ..
+BUILD_DIR=build_darwin64
+EXTRA=""
+if [ "$1" = "metal" ]; then
+    BUILD_DIR=build_metal
+    EXTRA="-DOPENJKDF2_METAL=ON"
+fi
+mkdir -p "$BUILD_DIR"
+cd "$BUILD_DIR"
+cmake -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_BUILD_TYPE=Release $EXTRA ..
 make -j"$(sysctl -n hw.ncpu)"
 
 echo "Build done."

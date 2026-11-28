@@ -1427,7 +1427,11 @@ int std3D_MfxUpscaleTo(unsigned int dstFbo);
 static int std3D_UpscalerWanted(void)
 {
     // Needs the grade pass (the upscaler sits between it and the window).
+#ifdef OPENJKDF2_METAL
+    return 0;   // the bridge shares OpenGL images with Metal; the Metal build will upscale natively
+#else
     return jkPlayer_upscaler == 1 && jkPlayer_enableGrade && !jkGuiBuildMulti_bRendering && std3D_MfxAvailable();
+#endif
 }
 #endif
 

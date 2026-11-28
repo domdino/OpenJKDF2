@@ -13,7 +13,11 @@ macro(plat_initialize)
 
     set(TARGET_MACOS TRUE)
 
-    set(BUNDLE "${PROJECT_SOURCE_DIR}/OpenJKDF2.app")
+    if(OPENJKDF2_METAL)
+        set(BUNDLE "${PROJECT_SOURCE_DIR}/OpenJKDF2-Metal.app")   # Added (remaster): Metal build
+    else()
+        set(BUNDLE "${PROJECT_SOURCE_DIR}/OpenJKDF2.app")
+    endif()
     set(HOMEBREW_PREFIX $ENV{HOMEBREW_PREFIX})
 
     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -g -std=c11 -O2 -Wuninitialized -fshort-wchar -fno-builtin-wcslen -Wall -Wno-unused-variable -Wno-parentheses -Wno-missing-braces -Werror=implicit-function-declaration")

@@ -171,6 +171,14 @@ endif()
 
 if(TARGET_USE_OPENGL)
     file(GLOB TARGET_GL_SRCS ${PROJECT_SOURCE_DIR}/src/Platform/GL/*.c)
+    # Added (remaster): Metal build (docs/metal-stage3-design.md): the graphics layer on Metal.
+    if(OPENJKDF2_METAL)
+        list(REMOVE_ITEM TARGET_GL_SRCS ${PROJECT_SOURCE_DIR}/src/Platform/GL/gfx_gl.c)
+        file(GLOB TARGET_METAL_SRCS ${PROJECT_SOURCE_DIR}/src/Platform/Metal/*.m)
+        list(APPEND TARGET_GL_SRCS ${TARGET_METAL_SRCS})
+        set_source_files_properties(${TARGET_METAL_SRCS} PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+        add_definitions(-DOPENJKDF2_METAL)
+    endif()
     list(APPEND ENGINE_SOURCE_FILES ${TARGET_GL_SRCS})
 
     file(GLOB TARGET_GL_CPP_SRCS ${PROJECT_SOURCE_DIR}/src/Platform/GL/*.cpp)
@@ -243,6 +251,9 @@ if(TARGET_MACOS)
     file(GLOB TARGET_MACOS_SRCS ${PROJECT_SOURCE_DIR}/src/Platform/macOS/*.c)
     list(APPEND ENGINE_SOURCE_FILES ${TARGET_MACOS_SRCS})
     file(GLOB TARGET_MACOS_M_SRCS ${PROJECT_SOURCE_DIR}/src/Platform/macOS/*.m)
+    # Added (remaster): Metal code (MetalFX bridge, and the Metal graphics layer below) uses ARC,
+    # so the Metal objects it keeps across frames are owned properly.
+    set_source_files_properties(${PROJECT_SOURCE_DIR}/src/Platform/macOS/std3D_metalfx.m PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     list(APPEND ENGINE_SOURCE_FILES ${TARGET_MACOS_M_SRCS})
 
     add_definitions(-DMACOS)

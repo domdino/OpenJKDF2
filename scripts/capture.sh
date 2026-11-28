@@ -20,6 +20,7 @@
 #      CAPTURE_VIDEO (e.g. 'video\\01-02a.smk': shoot that cutscene CAPTURE_DELAY s in),
 #      CAPTURE_HDVIDEO (folder of HD cutscene replacements, default hd/video),
 #      CAPTURE_CAMERA (1 = third-person camera, to see Kyle),
+#      CAPTURE_BIN=metal (run the Metal renderer build, OpenJKDF2-Metal.app),
 #      CAPTURE_CAMOFF ("x y z", with CAPTURE_CAMERA=1: camera there in Kyle's frame looking at him,
 #      x right, y forward, z up, e.g. "0.25 0.3 0.05" to see the gun in his hand),
 #      CAPTURE_KEY (e.g. kyrun0.key: play that animation on the player as timing starts),
@@ -40,6 +41,8 @@ fi
 shift
 
 BIN="$ROOT/OpenJKDF2.app/Contents/MacOS/openjkdf2-64"
+# CAPTURE_BIN=metal: the Metal renderer build (scripts/build.sh metal) instead.
+[ "${CAPTURE_BIN:-}" = "metal" ] && BIN="$ROOT/OpenJKDF2-Metal.app/Contents/MacOS/openjkdf2-64"
 GAME="$ROOT/gamedata/jk1"
 CAPROOT="$ROOT/gamedata/capture"
 OUT_DIR="$ROOT/logs/captures"
@@ -99,6 +102,7 @@ OPENJKDF2_CAPTURE_FRAMES="${CAPTURE_FRAMES:-600}" \
 OPENJKDF2_CAPTURE_VIDEO="${CAPTURE_VIDEO:-}" \
 OPENJKDF2_CAPTURE_CAMERA="${CAPTURE_CAMERA:-0}" \
 OPENJKDF2_CAPTURE_CAMOFF="${CAPTURE_CAMOFF:-}" \
+OPENJKDF2_METAL_TESTCLEAR="${CAPTURE_METAL_TESTCLEAR:-}" \
 OPENJKDF2_CAPTURE_KEY="${CAPTURE_KEY:-}" \
 OPENJKDF2_CAPTURE_CMDS="${CAPTURE_CMDS:-}" \
 OPENJKDF2_CAPTURE_WEAPON="${CAPTURE_WEAPON:-}" \

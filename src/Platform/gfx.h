@@ -152,6 +152,12 @@ void gfx_ReadPixelsRGB8(int x, int y, int w, int h, void* out);     // rows tigh
 void gfx_TexGenMipsActive(void);                     // the 2D texture on the selected unit
 float gfx_MaxAnisotropy(void);                       // device maximum; 1 if none
 
+// Slice 6 (Metal build only): the window. On OpenGL, SDL's GL context does this instead.
+void* gfx_WindowAttach(void* sdlWindow);             // non-NULL on success
+void gfx_WindowDetach(void);
+void gfx_Present(void);                              // show the window target, start the next frame
+void gfx_SetVsync(int on);
+
 #ifdef __cplusplus
 }
 #endif

@@ -975,3 +975,7 @@ docs/screenshots/mots-first-run.jpg (1998 vs our build, three levels).
 - In game: docs/screenshots/mots-pirates.jpg (s4l3 pedestrians, s2l2a). Sheets: docs/screenshots/cast/p1.jpg ... wq.jpg. As with the Gran, the Academy costumes are darker than the 1998 colours.
 - With Mara, 746 of MotS's 1,243 placed characters now have HD models. Left by count: `my` (53), Gamorreans (`gm`, 52), `kk` (33), Noghri (`ng`, 23; Academy has one), `vr`, `it`, `rc` and a long tail.
 - Found on the way: Academy hangs its fingers off the forearm, so `attach_extremities` re-parents them on Academy models too (see the Mara entry, corrected).
+
+### Travel apps for both games (2026-11-29)
+- `GAME=mots scripts/make_portable.sh` makes `~/Applications/Mysteries of the Sith Remaster Travel.app` (3.7 GB): engine, gamedata/mots with every link followed (the cast and Mara in 3do/, HD textures, MotS light maps, grade), Jedi Knight's level light maps left out (they share hd/jkgm). Its launcher sets both OPENJKMOTS_ROOT and OPENJKDF2_ROOT and passes `-motsCompat`; saves in `~/Library/Application Support/Mysteries of the Sith Remaster Travel`. The Jedi Knight travel app was refreshed too (9.3 GB now: the shared HD folder carries MotS's light maps).
+- Checked with the drive connected: no links or paths to /Volumes inside either app; a muted MotS run loaded s2l1 from the app's own files with zero files on the drive open (lsof).

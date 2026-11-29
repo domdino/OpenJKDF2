@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Material maps for HD textures that have none (Stage 3: the wet, grimy look).
 
-    python3 tools/material_maps.py [--check] [--limit N]
+    python3 tools/material_maps.py [--check] [--limit N] [--characters]
 
 The community upscale pack (hd/jkgm/materials/jk_neural_upscale_pack) has colour images only, so
 wherever it is the texture in use, surfaces fall back to the engine's flat defaults (fairly rough,
@@ -17,6 +17,11 @@ and adds them to that pack's metadata.json (the original is kept as metadata.bef
 If Texture God later covers a texture, its maps take over (its packs load after this one).
 
 --check trains, prints the held-out errors against a flat guess, and writes nothing.
+
+--characters does the character pack (hd/jkgm/materials/characters) instead: every texture there
+without maps. AO and height come from the same models; the rest follows Texture God's maps for
+Kyle (the only character it has done): no metal, roughness around 0.45 for cloth and skin (0.3 for
+armour and helmets, e.g. stormtrooper plastic), and slightly softer normals than on walls.
 """
 import glob
 import json
@@ -117,14 +122,20 @@ def train(X, Y, groups, ntex):
     return models
 
 
-def make_maps(albedo_path, models, conv):
+def make_maps(albedo_path, models, conv, character=None):
     img = Image.open(albedo_path).convert("RGB")
     W, H = img.size
     a = np.asarray(img.resize((GEN, GEN), Image.BILINEAR), np.float32) / 255.0
     f = features(a).reshape(-1, 14)
     ao, rough, metal, hd = (np.clip(m.predict(f), -1, 1).reshape(GEN, GEN) for m in models)
+    if character is not None:   # Kyle's maps: no metal, rough cloth and skin; glossier armour
+        target = 0.30 if character else 0.45
+        rough = target + (rough - rough.mean()) * 0.8
+        metal = np.zeros_like(metal)
     orm = np.stack([np.clip(ao, 0, 1), np.clip(rough, 0.04, 1), np.clip(metal, 0, 1)], -1)
     kx, ky = conv[0], conv[1]
+    if character is not None:
+        kx, ky = kx * 0.7, ky * 0.7
     gy, gx = np.gradient(blur(hd, 0.7))
     s = GEN / float(WORK)                                         # gradients per pixel shrink at the larger size
     n = np.stack([kx * gx * s, ky * gy * s, np.ones_like(gx)], -1)
@@ -144,6 +155,33 @@ def main():
     print("  normal convention: n.x = %.2f * dh/dx, n.y = %.2f * dh/dy (rows down); correlations %.2f, %.2f" % conv)
     models = train(X, Y, groups, ntex)
     if check:
+        return
+    if "--characters" in args:
+        pack = os.path.join(MAT, "characters")
+        meta_path = os.path.join(pack, "metadata.json")
+        backup = os.path.join(pack, "metadata.before_materials.json")
+        if not os.path.exists(backup):
+            with open(backup, "w") as f:
+                f.write(open(meta_path).read())
+        meta = json.load(open(backup))
+        made = 0
+        for e in meta["materials"]:
+            if "orm_map" in e:
+                continue
+            stem = os.path.splitext(e["albedo_map"])[0]
+            for suffix in ("_albedo", ".albedo"):
+                if stem.endswith(suffix):
+                    stem = stem[: -len(suffix)]
+            hard = any(k in e["name"].lower() for k in ("armor", "armour", "helmet"))
+            orm, nrm = make_maps(os.path.join(pack, e["albedo_map"]), models, conv, character=hard)
+            orm.save(os.path.join(pack, stem + "_orm.png"))
+            nrm.save(os.path.join(pack, stem + "_normal.png"))
+            e["orm_map"] = stem + "_orm.png"
+            e["normal_map"] = stem + "_normal.png"
+            made += 1
+        with open(meta_path, "w") as f:
+            json.dump(meta, f, indent=2)
+        print("MATERIALS: %d character textures given roughness/AO and normal maps in %s" % (made, os.path.relpath(pack, ROOT)))
         return
     tg = set()
     for p in glob.glob(os.path.join(MAT, "texturegod*", "metadata.json")):

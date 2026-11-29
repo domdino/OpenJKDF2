@@ -1,6 +1,6 @@
 # Metal stage 3: the native Metal renderer, design
 
-Status (2026-11-28): steps 1-4 done. The renderer runs entirely through the graphics layer (src/Platform/gfx.h: gfx_gl.c and gfx_metal.m); the Metal app draws menus, HUD, the world and every remaster effect, with MetalFX running natively (59.6 fps vs OpenGL's 53.4 on the ultrawide). Next: step 5, the effect chain in tile memory, then temporal MetalFX. Follows docs/metal-plan.md (stages 1 and 2 done: MetalFX upscaling on top of OpenGL).
+Status (2026-11-28): steps 1-4 and 6 done. The renderer runs entirely through the graphics layer (src/Platform/gfx.h: gfx_gl.c and gfx_metal.m); the Metal app draws menus, HUD, the world and every remaster effect, with MetalFX native: spatial, and temporal (jitter, motion vectors from depth and camera) by default up to 12 MP. Next: step 5, the effect chain in tile memory.
 
 ## What has to move
 

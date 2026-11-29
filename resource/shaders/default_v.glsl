@@ -20,6 +20,7 @@ uniform vec4 u_pplProj;      // half screen width, half screen height, focal len
 uniform vec4 u_pplScreen;    // canvas width, height (pixels the projection works in)
 uniform int u_surfFx;        // Added (remaster): procedural surface, 1 = water (lifted by the swell)
 uniform float u_time;
+uniform vec2 u_jitter;       // Added (remaster): sub-pixel camera jitter for temporal MetalFX (clip units), else 0
 uniform vec4 u_grass;        // Added (remaster): grass field tiles (near, far, world units), wind strength
 uniform vec4 u_grassRect;    // Added (remaster): grass map origin x, y and 1 / its size x, y
 uniform sampler2D grassMap;  // Added (remaster): height, grassiness, surface + 1, 1997 light (tools/lightbake/grass.py)
@@ -127,4 +128,5 @@ void main(void)
         f_light = grassMap4.y;
         f_uv = coord3d.xy * 7.0 + v_normal.w;   // spreads the ground texture's colour across the blades
     }
+    gl_Position.xy += u_jitter * gl_Position.w; // Added (remaster): temporal MetalFX jitter
 }

@@ -719,7 +719,7 @@ gfxDepthBuf gfx_DepthBufCreate(int w, int h)
     gm_Init();
     MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float_Stencil8
                                                                                  width:(w > 0 ? w : 1) height:(h > 0 ? h : 1) mipmapped:NO];
-    d.usage = MTLTextureUsageRenderTarget;
+    d.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;   // read by the MetalFX motion pass
     d.storageMode = MTLStorageModePrivate;
     GMDepth* o = [GMDepth new];
     o.tex = [gm_dev newTextureWithDescriptor:d];
@@ -1012,6 +1012,112 @@ static gfxTarget gm_mfxTarget = 0;
 static gfxTex gm_mfxIn = 0;
 static int gm_mfxInW = 0, gm_mfxInH = 0, gm_mfxOutW = 0, gm_mfxOutH = 0;
 
+// Temporal MetalFX: frames are rendered with a sub-pixel jitter (default_v.glsl, rain_v.glsl) and
+// MetalFX gathers detail across them, using motion vectors and depth. Motion comes from a small
+// pass here: each pixel's world position, from the scene's depth and this frame's camera,
+// projected with last frame's camera (the level is static; the held weapon, very near, gets
+// none). The pass also copies the depth top-down, the way MetalFX wants every input.
+static id<MTLFXTemporalScaler> gm_mfxT = nil;
+static int gm_mfxWantTemporal = 0, gm_mfxIsTemporal = 0;
+static id<MTLTexture> gm_mfxMotion = nil, gm_mfxDepth = nil;
+static id<MTLRenderPipelineState> gm_mfxMotionPipe = nil;
+static id<MTLDepthStencilState> gm_mfxMotionDS = nil;
+static float gm_mfxFrame[21];            // see std3D_MfxSetFrame
+static float gm_mfxPrevCam[12];          // last frame's camera position and world axes
+static int gm_mfxHavePrev = 0;
+static float gm_mfxJitterSign = 1.0f;    // MetalFX's jitter convention vs ours: +1 measured closest to native (-1 was blurrier)
+static gfxDepthBuf gm_mfxSceneDepth = 0;
+
+static const char* gm_mfxMotionSrc =
+"#include <metal_stdlib>\n"
+"using namespace metal;\n"
+"struct VO { float4 pos [[position]]; };\n"
+"vertex VO mv_v(uint vid [[vertex_id]]) { float2 p = float2((vid << 1) & 2, vid & 2); VO o; o.pos = float4(p * 2.0 - 1.0, 0.0, 1.0); return o; }\n"
+"struct P { float4 cam; float4 ax0; float4 ax1; float4 ax2; float4 pcam; float4 pax0; float4 pax1; float4 pax2; float4 proj; float4 sizes; };\n"
+"struct FO { float2 mv [[color(0)]]; float depth [[depth(any)]]; };\n"
+"fragment FO mv_f(VO in [[stage_in]], constant P& u [[buffer(0)]], depth2d<float> sceneDepth [[texture(0)]]) {\n"
+"  uint2 tp = uint2(in.pos.xy);\n"
+"  uint2 sp = uint2(tp.x, uint(u.sizes.w) - 1u - tp.y);       // the scene is stored bottom-up\n"
+"  float d = sceneDepth.read(sp);\n"
+"  FO o; o.depth = d;\n"
+"  float den = u.proj.w * (1.0 - 2.0 * d);                     // depth = (1 - 1/(Y far)) / 2\n"
+"  float Y = den > 1e-6 ? 1.0 / den : 1e4;\n"
+"  float2 cp = in.pos.xy * (u.sizes.xy / u.sizes.zw);           // canvas pixel, top-down\n"
+"  float3 cv = float3((cp.x - u.proj.x) * Y / u.proj.z, Y, (u.proj.y - cp.y) * Y / u.proj.z);\n"
+"  float3 W = u.cam.xyz + float3(dot(u.ax0.xyz, cv), dot(u.ax1.xyz, cv), dot(u.ax2.xyz, cv));\n"
+"  float3 dw = W - u.pcam.xyz;\n"
+"  float3 c = dw.x * u.pax0.xyz + dw.y * u.pax1.xyz + dw.z * u.pax2.xyz;\n"
+"  float2 pp = float2(u.proj.x + u.proj.z * c.x / c.y, u.proj.y - u.proj.z * c.z / c.y);\n"
+"  float2 mv = (c.y > 1e-4 && Y > 0.03) ? (pp - cp) * (u.sizes.zw / u.sizes.xy) : float2(0.0);\n"
+"  o.mv = mv;\n"
+"  return o;\n"
+"}\n";
+
+int std3D_MfxTemporalAvailable(void)
+{
+    if (!gm_dev) return 0;
+    if (@available(macOS 13.0, *)) return [MTLFXTemporalScalerDescriptor supportsDevice:gm_dev] ? 1 : 0;
+    return 0;
+}
+
+// Before std3D_MfxPrepare each frame: 1 = temporal (the scene is jittered this frame).
+void std3D_MfxSetMode(int temporal) { gm_mfxWantTemporal = temporal && std3D_MfxTemporalAvailable(); }
+
+// After std3D_MfxPrepare, before std3D_MfxUpscaleTo: this frame's jitter (render pixels, x right,
+// y up), camera (position, world axes in camera space), projection (half width, half height,
+// focal length, canvas width, height, far plane), a reset flag (camera cut), and the scene depth.
+// f: [0..1] jitter, [2..4] camera, [5..13] axes, [14..16] half w, half h, focal, [17..18] canvas
+// w, h, [19] far, [20] reset.
+void std3D_MfxSetFrame(const float* f, unsigned int depthBuf)
+{
+    memcpy(gm_mfxFrame, f, sizeof(gm_mfxFrame));
+    gm_mfxSceneDepth = depthBuf;
+}
+
+static int gm_MfxMakeTemporal(int inW, int inH, int outW, int outH)
+{
+    if (@available(macOS 13.0, *)) {
+        MTLFXTemporalScalerDescriptor* td = [MTLFXTemporalScalerDescriptor new];
+        td.inputWidth = inW;
+        td.inputHeight = inH;
+        td.outputWidth = outW;
+        td.outputHeight = outH;
+        td.colorTextureFormat = MTLPixelFormatBGRA8Unorm;
+        td.depthTextureFormat = MTLPixelFormatDepth32Float;
+        td.motionTextureFormat = MTLPixelFormatRG16Float;
+        td.outputTextureFormat = MTLPixelFormatBGRA8Unorm;
+        gm_mfxT = [td newTemporalScalerWithDevice:gm_dev];
+        if (!gm_mfxT) return 0;
+        MTLTextureDescriptor* md = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRG16Float width:inW height:inH mipmapped:NO];
+        md.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+        md.storageMode = MTLStorageModePrivate;
+        gm_mfxMotion = [gm_dev newTextureWithDescriptor:md];
+        MTLTextureDescriptor* dd = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatDepth32Float width:inW height:inH mipmapped:NO];
+        dd.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+        dd.storageMode = MTLStorageModePrivate;
+        gm_mfxDepth = [gm_dev newTextureWithDescriptor:dd];
+        if (!gm_mfxMotionPipe) {
+            NSError* err = nil;
+            id<MTLLibrary> lib = [gm_dev newLibraryWithSource:[NSString stringWithUTF8String:gm_mfxMotionSrc] options:nil error:&err];
+            if (!lib) { printf("gfx_metal: MetalFX motion shader: %s\n", err.localizedDescription.UTF8String); return 0; }
+            MTLRenderPipelineDescriptor* pd = [MTLRenderPipelineDescriptor new];
+            pd.vertexFunction = [lib newFunctionWithName:@"mv_v"];
+            pd.fragmentFunction = [lib newFunctionWithName:@"mv_f"];
+            pd.colorAttachments[0].pixelFormat = MTLPixelFormatRG16Float;
+            pd.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
+            gm_mfxMotionPipe = [gm_dev newRenderPipelineStateWithDescriptor:pd error:&err];
+            if (!gm_mfxMotionPipe) { printf("gfx_metal: MetalFX motion pipeline: %s\n", err.localizedDescription.UTF8String); return 0; }
+            MTLDepthStencilDescriptor* dsd = [MTLDepthStencilDescriptor new];
+            dsd.depthCompareFunction = MTLCompareFunctionAlways;
+            dsd.depthWriteEnabled = YES;
+            gm_mfxMotionDS = [gm_dev newDepthStencilStateWithDescriptor:dsd];
+        }
+        gm_mfxHavePrev = 0;
+        return 1;
+    }
+    return 0;
+}
+
 int std3D_MfxAvailable(void)
 {
     if (!gm_dev) return 0;
@@ -1024,10 +1130,28 @@ unsigned int std3D_MfxPrepare(int inW, int inH, int outW, int outH)
     if (!std3D_MfxAvailable() || inW <= 0 || inH <= 0) return 0;
     gm_EnsureWindowTex();
     if (outW != gm_winW || outH != gm_winH) return 0;   // it writes the window target directly
-    if (gm_mfx && gm_mfxInW == inW && gm_mfxInH == inH && gm_mfxOutW == outW && gm_mfxOutH == outH) return gm_mfxTarget;
+    if ((gm_mfx || gm_mfxT) && gm_mfxIsTemporal == gm_mfxWantTemporal
+        && gm_mfxInW == inW && gm_mfxInH == inH && gm_mfxOutW == outW && gm_mfxOutH == outH) return gm_mfxTarget;
     gfx_TargetDelete(gm_mfxTarget);
     gfx_TexDelete(gm_mfxIn);
     gm_mfx = nil;
+    gm_mfxT = nil;
+    gm_mfxMotion = nil;
+    gm_mfxDepth = nil;
+    gm_mfxIsTemporal = 0;
+    if (gm_mfxWantTemporal && gm_MfxMakeTemporal(inW, inH, outW, outH)) {
+        gm_mfxIsTemporal = 1;
+        gfxTexDesc td = {GFX_LINEAR, GFX_LINEAR, 0, 0, 0};
+        gfxTarget prev = gm_boundTarget;
+        gm_mfxIn = gfx_TexCreate2D(inW, inH, GFX_RGBA8_FROM_BGRA, &td, NULL);
+        gm_mfxTarget = gfx_TargetCreate();
+        gfx_TargetAttachColor(0, gm_mfxIn);
+        ((GMTarget*)gm_Obj(gm_mfxTarget)).noFlip = 1;
+        gm_boundTarget = prev;
+        gm_mfxInW = inW; gm_mfxInH = inH; gm_mfxOutW = outW; gm_mfxOutH = outH;
+        printf("gfx_metal: MetalFX temporal upscaler %dx%d -> %dx%d\n", inW, inH, outW, outH);
+        return gm_mfxTarget;
+    }
     MTLFXSpatialScalerDescriptor* sd = [MTLFXSpatialScalerDescriptor new];
     sd.inputWidth = inW;
     sd.inputHeight = inH;
@@ -1050,9 +1174,63 @@ unsigned int std3D_MfxPrepare(int inW, int inH, int outW, int outH)
     return gm_mfxTarget;
 }
 
+static void gm_MfxMotionPass(void)
+{
+    GMDepth* sd = gm_Obj(gm_mfxSceneDepth);
+    if (![sd isKindOfClass:[GMDepth class]] || !sd.tex) return;
+    const float* f = gm_mfxFrame;
+    // f[5..13]: the world X, Y, Z axes in camera space. Camera -> world: component k of the world
+    // vector is dot(world axis k, camera vector); world -> camera: sum of world component k x axis k.
+    float P[40] = {0};
+    P[0] = f[2]; P[1] = f[3]; P[2] = f[4];
+    for (int k = 0; k < 3; k++) { P[4 + k * 4] = f[5 + k * 3]; P[5 + k * 4] = f[6 + k * 3]; P[6 + k * 4] = f[7 + k * 3]; }
+    const float* pc = gm_mfxHavePrev ? gm_mfxPrevCam : f + 2;           // first frame: no motion
+    const float* pa = gm_mfxHavePrev ? gm_mfxPrevCam + 3 : f + 5;
+    P[16] = pc[0]; P[17] = pc[1]; P[18] = pc[2];
+    for (int k = 0; k < 3; k++) { P[20 + k * 4] = pa[k * 3]; P[21 + k * 4] = pa[k * 3 + 1]; P[22 + k * 4] = pa[k * 3 + 2]; }
+    P[32] = f[14]; P[33] = f[15]; P[34] = f[16]; P[35] = f[19];
+    P[36] = f[17]; P[37] = f[18]; P[38] = (float)gm_mfxInW; P[39] = (float)gm_mfxInH;
+    gm_EndEncoder();
+    MTLRenderPassDescriptor* rp = [MTLRenderPassDescriptor renderPassDescriptor];
+    rp.colorAttachments[0].texture = gm_mfxMotion;
+    rp.colorAttachments[0].loadAction = MTLLoadActionDontCare;
+    rp.colorAttachments[0].storeAction = MTLStoreActionStore;
+    rp.depthAttachment.texture = gm_mfxDepth;
+    rp.depthAttachment.loadAction = MTLLoadActionDontCare;
+    rp.depthAttachment.storeAction = MTLStoreActionStore;
+    id<MTLRenderCommandEncoder> e = [gm_CommandBuffer() renderCommandEncoderWithDescriptor:rp];
+    [e setRenderPipelineState:gm_mfxMotionPipe];
+    [e setDepthStencilState:gm_mfxMotionDS];
+    [e setFragmentBytes:P length:sizeof(P) atIndex:0];
+    [e setFragmentTexture:sd.tex atIndex:0];
+    [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+    [e endEncoding];
+    memcpy(gm_mfxPrevCam, f + 2, 3 * sizeof(float));
+    memcpy(gm_mfxPrevCam + 3, f + 5, 9 * sizeof(float));
+    gm_mfxHavePrev = 1;
+}
+
 int std3D_MfxUpscaleTo(unsigned int dstFbo)
 {
     GMTex* in = gm_Obj(gm_mfxIn);
+    if (gm_mfxT && dstFbo == 0 && [in isKindOfClass:[GMTex class]] && gm_winTex) {
+        gm_MfxMotionPass();
+        gm_EndEncoder();
+        gm_mfxT.colorTexture = in.tex;
+        gm_mfxT.depthTexture = gm_mfxDepth;
+        gm_mfxT.motionTexture = gm_mfxMotion;
+        gm_mfxT.outputTexture = gm_winTex;
+        gm_mfxT.inputContentWidth = gm_mfxInW;
+        gm_mfxT.inputContentHeight = gm_mfxInH;
+        gm_mfxT.jitterOffsetX = gm_mfxJitterSign * gm_mfxFrame[0];
+        gm_mfxT.jitterOffsetY = gm_mfxJitterSign * -gm_mfxFrame[1];   // y up in the renderer, down here
+        gm_mfxT.motionVectorScaleX = 1.0f;   // render pixels, current -> previous (checked: x0.5, x2, -1 and 0 all worse)
+        gm_mfxT.motionVectorScaleY = 1.0f;
+        gm_mfxT.reset = gm_mfxFrame[20] > 0.5f || !gm_mfxHavePrev;
+        gm_mfxT.depthReversed = NO;
+        [gm_mfxT encodeToCommandBuffer:gm_CommandBuffer()];
+        return 1;
+    }
     if (!gm_mfx || dstFbo != 0 || ![in isKindOfClass:[GMTex class]] || !gm_winTex) return 0;
     gm_EndEncoder();
     gm_mfx.colorTexture = in.tex;

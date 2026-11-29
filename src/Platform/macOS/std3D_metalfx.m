@@ -158,3 +158,8 @@ int std3D_MfxUpscaleTo(unsigned int dstFbo)
     mfx_cur = prev;   // next frame draws into the other input (its upscale is finished by then)
     return 1;
 }
+
+// Added (remaster): temporal MetalFX is native-Metal only (gfx_metal.m); the OpenGL bridge stays spatial.
+int std3D_MfxTemporalAvailable(void) { return 0; }
+void std3D_MfxSetMode(int temporal) { (void)temporal; }
+void std3D_MfxSetFrame(const float* f, unsigned int depthBuf) { (void)f; (void)depthBuf; }

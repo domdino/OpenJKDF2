@@ -23,6 +23,7 @@ struct U {
     float4 u_screen;
     float u_far;
     float u_time;
+    float2 u_jitter;
     float4 u_rain;
     float4 u_rainFar;
     float4 u_rainRect;
@@ -54,6 +55,7 @@ struct FOut {
 #define u_screen (gfxU->u_screen)
 #define u_far (gfxU->u_far)
 #define u_time (gfxU->u_time)
+#define u_jitter (gfxU->u_jitter)
 #define u_rain (gfxU->u_rain)
 #define u_rainFar (gfxU->u_rainFar)
 #define u_rainRect (gfxU->u_rainRect)
@@ -122,6 +124,7 @@ void run()
         gl_Position = float4(((2.0 * u_proj.x / u_screen.x - 1.0) * sc.y + 2.0 * sf * sc.x / u_screen.x) * sfar,
                            ((1.0 - 2.0 * u_proj.y / u_screen.y) * sc.y + 2.0 * sf * sc.z / u_screen.y) * sfar,
                            -1.0, sc.y * sfar);
+        gl_Position.xy += u_jitter * gl_Position.w;
         return;
     }
 
@@ -148,6 +151,7 @@ void run()
     gl_Position = float4(((2.0 * u_proj.x / u_screen.x - 1.0) * c.y + 2.0 * f * c.x / u_screen.x) * far,
                        ((1.0 - 2.0 * u_proj.y / u_screen.y) * c.y + 2.0 * f * c.z / u_screen.y) * far,
                        -1.0, c.y * far);
+    gl_Position.xy += u_jitter * gl_Position.w;
 }
 
 };
@@ -159,6 +163,7 @@ void run()
 #undef u_screen
 #undef u_far
 #undef u_time
+#undef u_jitter
 #undef u_rain
 #undef u_rainFar
 #undef u_rainRect
@@ -202,6 +207,7 @@ vertex V2F vmain(VIn in [[stage_in]],
 #define u_screen (gfxU->u_screen)
 #define u_far (gfxU->u_far)
 #define u_time (gfxU->u_time)
+#define u_jitter (gfxU->u_jitter)
 #define u_rain (gfxU->u_rain)
 #define u_rainFar (gfxU->u_rainFar)
 #define u_rainRect (gfxU->u_rainRect)
@@ -255,6 +261,7 @@ void run()
 #undef u_screen
 #undef u_far
 #undef u_time
+#undef u_jitter
 #undef u_rain
 #undef u_rainFar
 #undef u_rainRect

@@ -13,6 +13,7 @@ uniform vec4 u_proj;         // half screen width, half screen height, focal len
 uniform vec4 u_screen;       // canvas width, height
 uniform float u_far;
 uniform float u_time;
+uniform vec2 u_jitter;       // sub-pixel camera jitter for temporal MetalFX (clip units), else 0
 uniform vec4 u_rain;         // how much rain (0..1), near tile size, near column height (world units), brightness
 uniform vec4 u_rainFar;      // far layer: tile size, column height; z: 1 = draw splashes instead of streaks
 uniform vec4 u_rainRect;     // shelter map origin x, y and 1 / its size x, y
@@ -65,6 +66,7 @@ void main(void)
         gl_Position = vec4(((2.0 * u_proj.x / u_screen.x - 1.0) * sc.y + 2.0 * sf * sc.x / u_screen.x) * sfar,
                            ((1.0 - 2.0 * u_proj.y / u_screen.y) * sc.y + 2.0 * sf * sc.z / u_screen.y) * sfar,
                            -1.0, sc.y * sfar);
+        gl_Position.xy += u_jitter * gl_Position.w;
         return;
     }
 
@@ -91,4 +93,5 @@ void main(void)
     gl_Position = vec4(((2.0 * u_proj.x / u_screen.x - 1.0) * c.y + 2.0 * f * c.x / u_screen.x) * far,
                        ((1.0 - 2.0 * u_proj.y / u_screen.y) * c.y + 2.0 * f * c.z / u_screen.y) * far,
                        -1.0, c.y * far);
+    gl_Position.xy += u_jitter * gl_Position.w;
 }

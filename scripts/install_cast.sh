@@ -6,7 +6,7 @@
 #   scripts/install_cast.sh ky st io        install just these
 #   scripts/install_cast.sh --remove        remove all installed models (back to the 1997 cast)
 #   DATA=gamedata/capture scripts/install_cast.sh ...   another data folder (captures)
-#   GAME=mots scripts/install_cast.sh       Mysteries of the Sith (gamedata/mots; characters and pickups only)
+#   GAME=mots scripts/install_cast.sh       Mysteries of the Sith (gamedata/mots; see below)
 set -e
 cd "$(dirname "$0")/.."
 DATA="${DATA:-gamedata/jk1}"
@@ -18,7 +18,7 @@ if [ "$1" = "--remove" ]; then
         rm -f "$DATA/3do/$n.3do" "$DATA/3do/$n.skn"
         for m in "$d"mat/*.mat; do [ -f "$m" ] && rm -f "$DATA/3do/mat/$(basename "$m")"; done
     done
-    for w in hd/models_ja/weapons/*.3do hd/models_ja/saber/*.3do hd/models_ja/fp/*.3do hd/models_ja/fp/*.skn hd/models_ja/fp_jke/*.3do hd/models_ja/tp_jke/*.3do; do [ -f "$w" ] && rm -f "$DATA/3do/$(basename "$w")"; done
+    for w in hd/models_ja/weapons/*.3do hd/models_ja/weapons_mots/*.3do hd/models_ja/saber/*.3do hd/models_ja/fp/*.3do hd/models_ja/fp/*.skn hd/models_ja/fp_jke/*.3do hd/models_ja/tp_jke/*.3do; do [ -f "$w" ] && rm -f "$DATA/3do/$(basename "$w")"; done
     echo "removed converted models from $DATA/3do"
     exit 0
 fi
@@ -27,13 +27,20 @@ mkdir -p "$DATA/3do/mat"
 # HD textures for the characters live in the HD pack folder; make sure the data folder sees it.
 [ -e "$DATA/jkgm" ] || ln -s "$PWD/hd/jkgm" "$DATA/jkgm"
 names="$*"
-[ -n "$names" ] || names=$(ls hd/models_ja | grep -v '^weapons$\|^fp$\|^fp_jke$\|^tp_jke$\|^saber$')
+[ -n "$names" ] || names=$(ls hd/models_ja | grep -v '^weapons$\|^weapons_mots$\|^fp$\|^fp_jke$\|^tp_jke$\|^saber$')
+# Mysteries of the Sith's own characters (Mara) only go into MotS.
+MOTS_ONLY="mj"
+if [ "${GAME:-}" != "mots" ] && [ -z "$*" ]; then
+    for m in $MOTS_ONLY; do names=$(echo "$names" | grep -v "^$m\$"); done
+fi
 
 # Mysteries of the Sith (GAME=mots, data in gamedata/mots unless DATA says otherwise): the
 # characters it shares with Jedi Knight are the same models (skeleton, rest pose, vertices), so
-# the converted ones drop in. Not the third-person weapons: Mara is still the 1998 model and her
-# hand is part of those meshes (the handless ones are for our new Kyle), and not Kyle's
-# first-person arms (Mara has her own, bryv_m.3do ...). Weapon and saber pickups are fine.
+# the converted ones drop in, with the weapon and saber pickups. Third-person weapons replace the
+# player's hand mesh and include a 1997 hand, so the handless ones (and the new saber hilt) go in
+# only with our skinned Mara (mj), who has her own hands: Jedi Knight's ten (shared, identical
+# files) and MotS's own five (tools/strip_weapon_hands.py --mots). Not Kyle's first-person arms:
+# Mara has her own view models (bryv_m.3do ...).
 if [ "${GAME:-}" = "mots" ]; then
     mkdir -p "$DATA/3do/mat"
     [ -e "$DATA/jkgm" ] || ln -s "$PWD/hd/jkgm" "$DATA/jkgm"
@@ -49,6 +56,11 @@ if [ "${GAME:-}" = "mots" ]; then
         [ -f "$p" ] && cp "$p" "$DATA/3do/"
     done
     cp hd/models_ja/saber/mat/*.mat hd/models_ja/tp_jke/mat/*.mat "$DATA/3do/mat/" 2>/dev/null || true
+    if printf '%s\n' $names | grep -qx mj && [ -f "$DATA/3do/mj.skn" ]; then
+        cp hd/models_ja/weapons/*.3do hd/models_ja/weapons_mots/*.3do "$DATA/3do/"
+        cp hd/models_ja/saber/sabg.3do "$DATA/3do/"
+        echo "installed the handless third-person weapons and the new saber hilt for Mara"
+    fi
     echo "installed $count character(s) and the weapon/saber pickups into $DATA/3do (Mysteries of the Sith)"
     exit 0
 fi

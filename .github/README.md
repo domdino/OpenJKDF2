@@ -42,7 +42,7 @@ That breaks down into concrete engine work:
 | 3 | HD textures with material maps, true-colour replacement loader | In progress |
 | 4 | Models: Blender import/export for .3DO and .KEY, new Kyle and stormtroopers | In progress |
 | 5 | Cutscenes: upscaled and graded, played from modern video files | In progress |
-| 6 | Mysteries of the Sith: the same treatment for the expansion | In progress: all 14 levels baked, HD textures, shared cast |
+| 6 | Mysteries of the Sith: the same treatment for the expansion | In progress: all 14 levels baked, HD textures, shared cast, Mara |
 
 ### Stage 2 checklist
 
@@ -138,12 +138,19 @@ That breaks down into concrete engine work:
 - [ ] HD models for MotS's own characters (pirates, Weequays and others)
 - [ ] Tune the open looks: Katraasii's fog over the courtyard, the lower Sith doorway glow
 - [ ] Texture God for the textures no pack covers
-- [ ] Mara Jade HD model
+- [x] Mara Jade HD model (skinned, with her own hands on every third-person weapon)
+- [ ] Mara's first-person arms (her view models still have the 1998 hands)
 - [ ] Cutscenes upscaled (Dom)
 
 ## Latest
 
 Every comparison below is the real 1997 game (original models, textures and lighting) on the left and the remaster on the right. New work lands on feature branches first and merges here once it's been checked.
+
+**Mara Jade.** The expansion's hero gets a modern model: the MotS-styled Mara from the DF2 skin pack (a 2009 Jedi Outcast character), fitted onto her 1998 skeleton so she plays every original animation, and holding every weapon in her own hands.
+
+![Mara Jade: 1998 model vs the remaster, front and three-quarter](../docs/screenshots/cast/mj.jpg)
+
+![Mara Jade in game: standing and running, 1998 vs remaster](../docs/screenshots/mots-mara.jpg)
 
 **The Jedi Knight cast in Mysteries of the Sith.** The expansion reuses Jedi Knight's characters unchanged (same skeletons, poses and vertices), so the Jedi Academy conversions drop straight in: about a third of its characters, including every stormtrooper. Mara and the expansion's own characters are still the 1998 models.
 

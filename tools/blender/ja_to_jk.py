@@ -45,6 +45,9 @@ BONE_MAP = {
     "rhumerus": "rshouldr", "rhumerusX": "rshouldr", "rradius": "rforearm", "rradiusX": "rforearm",
     "rhand": "rhand", "rhang_tag_bone": "rhand",
 }
+# Jedi Outcast's skeleton (72 bones) adds toe bones and more finger and knuckle bones (mc5, mc7:
+# which hand is worked out from where they sit, see attach_extremities).
+BONE_MAP.update({"ltarsal": "lfoot", "rtarsal": "rfoot"})
 for side in "lr":
     for d in ("d1", "d2", "d3", "d4", "d5"):
         for j in ("j1", "j2", "j3"):
@@ -235,6 +238,63 @@ SKIN_MAP = {}
 SKIN_OFF = set()
 
 
+# Jedi Academy's limb chains. Jedi Outcast's skeleton is flat (every arm bone hangs off the chest,
+# every leg bone off the pelvis), so its limbs are rebuilt into these chains before posing.
+LIMB_PARENTS = {}
+for _s in "lr":
+    LIMB_PARENTS.update({
+        _s + "humerusX": _s + "humerus", _s + "radius": _s + "humerus", _s + "radiusX": _s + "radius",
+        _s + "hand": _s + "radius",
+        _s + "femurX": _s + "femurYZ", _s + "tibia": _s + "femurYZ", _s + "talus": _s + "tibia",
+        _s + "tarsal": _s + "talus",
+    })
+
+
+def attach_extremities(arm):
+    """Jedi Outcast models: rebuild the limb chains and hang fingers, knuckles and toes off
+    their hand or foot.
+
+    Outcast's skeleton is flat: forearms, twist bones, hands, shins, feet, toes and many finger
+    bones hang directly off the chest or pelvis. The posing below moves each limb by its chain
+    (an upper arm carries its forearm and hand), so on a flat skeleton the unposed bones stay
+    behind and the skin stretches out to them. Rest positions don't change, so the skin binding
+    is unaffected. Knuckle bones (mc*) get the nearer hand. No-op on Academy models.
+    """
+    anchors = {"lhand": "lhand", "rhand": "rhand", "lfoot": "ltalus", "rfoot": "rtalus"}
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.mode_set(mode="EDIT")
+    eb = arm.data.edit_bones
+    moved = []
+
+    def chain_of(b):
+        p, chain = b.parent, set()
+        while p:
+            chain.add(p.name)
+            p = p.parent
+        return chain
+
+    for child, parent in LIMB_PARENTS.items():
+        if child in eb and parent in eb and parent not in chain_of(eb[child]):
+            eb[child].use_connect = False
+            eb[child].parent = eb[parent]
+            moved.append(child)
+    for b in eb:
+        if b.name.startswith("mc") and b.name not in BONE_MAP and "lhand" in eb and "rhand" in eb:
+            BONE_MAP[b.name] = min(("lhand", "rhand"), key=lambda h: (eb[h].head - b.head).length)
+    for b in eb:
+        role = BONE_MAP.get(b.name)
+        anchor = anchors.get(role)
+        if not anchor or anchor not in eb or b.name == anchor or b.name in LIMB_PARENTS:
+            continue
+        if anchor not in chain_of(b):
+            b.use_connect = False
+            b.parent = eb[anchor]
+            moved.append(b.name)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    if moved:
+        log("attached to their hand or foot:", " ".join(sorted(moved)))
+
+
 def load_skin(base, glm, skin):
     """surface name -> image path from model_<skin>.skin (.tga entries fall back to .jpg/.png)."""
     path = os.path.join(os.path.dirname(glm), "model_%s.skin" % skin)
@@ -360,6 +420,7 @@ def main():
     load_skin(base, glm, skin)
     bpy.ops.import_scene.glm(filepath=glm, skin=skin, basepath=base, guessTextures=False)
     arm = [o for o in bpy.data.objects if o.type == "ARMATURE"][0]
+    attach_extremities(arm)
     meshes = visible_lod0()
     log("imported", len(meshes), "visible surfaces")
 

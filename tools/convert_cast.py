@@ -53,17 +53,32 @@ CAST = {
 }
 
 
+# Mysteries of the Sith characters: MotS model -> (Jedi Academy character, skin, title). Sources are
+# MotS's own (hd/models_src_mots, tools/gob_extract.py --game gamedata/mots --with-mats) and the
+# Jedi Academy model comes from hd/ja_df2, a folder of links that puts a community character
+# (base_df2) next to the base game's _humanoid skeleton, as the importer wants one base folder.
+MOTS = {
+    # Mara Jade from the DF2 skin pack (MOTS_Mara.pk3, 2009), modelled on her MotS look.
+    "mj": ("MOTS_Mara", "default", "Mara Jade"),
+}
+SRC_MOTS = os.path.join(ROOT, "hd", "models_src_mots")
+JA_DF2 = os.path.join(ROOT, "hd", "ja_df2")
+
 _LEVELS = None
 
 
-def level_cmp(name):
+def level_cmp(name, mots=False):
     """Colormap of the first level the JK model appears in, so the original renders in its in-game
     colours (the default palette makes e.g. olive officer uniforms bright yellow)."""
     global _LEVELS
     sys.path.insert(0, os.path.join(ROOT, "tools"))
     import re
     import mat_extract as m
-    gob = os.path.join(ROOT, "gamedata", "jk1", "Episode", "JK1.GOB")
+    gob = os.path.join(ROOT, "gamedata", "mots", "Episode", "JKM.GOO") if mots else \
+        os.path.join(ROOT, "gamedata", "jk1", "Episode", "JK1.GOB")
+    src = SRC_MOTS if mots else SRC
+    if mots:
+        _LEVELS = None   # one game per run in practice; don't mix the two games' level lists
     if _LEVELS is None:
         _LEVELS = []
         for n, o, l in m.gob_entries(gob):
@@ -76,13 +91,14 @@ def level_cmp(name):
             cm = re.search(r"\d+:\s*(\S+\.cmp)", sec.group(1)) if sec else None
             if cm:
                 cmp = cm.group(1).lower()
-                dst = os.path.join(SRC, "misc", "cmp", cmp)
+                dst = os.path.join(src, "misc", "cmp", cmp)
                 if not os.path.exists(dst):
-                    subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "gob_extract.py"), SRC, cmp],
+                    subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "gob_extract.py"), src, cmp]
+                                   + (["--game", os.path.join(ROOT, "gamedata", "mots")] if mots else []),
                                    capture_output=True)
                 if os.path.exists(dst):
                     return dst, lvl.split("\\")[-1]
-    return os.path.join(SRC, "misc", "cmp", "dflt.cmp"), "default palette"
+    return os.path.join(src, "misc", "cmp", "dflt.cmp"), "default palette"
 
 
 def run(cmd, tag):
@@ -94,25 +110,28 @@ def run(cmd, tag):
 
 
 def convert(name):
-    ja, skin, title = CAST[name][:3]
-    target = CAST[name][3] if len(CAST[name]) > 3 else name
-    scale_ref = ["--scale-ref", os.path.join(SRC, "3do", CAST[name][4] + ".3do")] if len(CAST[name]) > 4 else []
+    mots = name in MOTS
+    e = MOTS[name] if mots else CAST[name]
+    src, ja_base = (SRC_MOTS, JA_DF2) if mots else (SRC, JA)
+    ja, skin, title = e[:3]
+    target = e[3] if len(e) > 3 else name
+    scale_ref = ["--scale-ref", os.path.join(src, "3do", e[4] + ".3do")] if len(e) > 4 else []
     out = os.path.join(ROOT, "hd", "models_ja", name)
-    tpl = os.path.join(SRC, "3do", target + ".3do")
-    glm = os.path.join(JA, "models", "players", ja, "model.glm")
+    tpl = os.path.join(src, "3do", target + ".3do")
+    glm = os.path.join(ja_base, "models", "players", ja, "model.glm")
     print("==", name, "->", ja, skin)
     if not run([BLENDER, "-b", "--factory-startup", "-noaudio", "--python",
                 os.path.join(ROOT, "tools", "blender", "ja_to_jk.py"), "--",
-                glm, JA, skin, tpl, out, name, *scale_ref, *(CAST[name][5] if len(CAST[name]) > 5 else [])], "convert"):
+                glm, ja_base, skin, tpl, out, name, *scale_ref, *(e[5] if len(e) > 5 else [])], "convert"):
         return False
     if not run([sys.executable, "-I", os.path.join(ROOT, "tools", "make_character_textures.py"), out, name], "textures"):
         return False
     cmp_prefix = os.path.join(ROOT, "hd", "compare", name)
-    pal, lvl = level_cmp(target)
+    pal, lvl = level_cmp(target, mots)
     print("    palette", os.path.basename(pal), "from", lvl)
     if not run([BLENDER, "-b", "--factory-startup", "-noaudio", "--python",
                 os.path.join(ROOT, "tools", "blender", "compare_render.py"), "--",
-                tpl, os.path.join(SRC, "3do", "mat"), os.path.join(out, name + ".3do"), os.path.join(out, "mat"),
+                tpl, os.path.join(src, "3do", "mat"), os.path.join(out, name + ".3do"), os.path.join(out, "mat"),
                 os.path.join(ROOT, "hd", "jkgm", "materials", "characters"),
                 pal, cmp_prefix], "render"):
         return False
@@ -120,11 +139,12 @@ def convert(name):
     return run([sys.executable, "-I", os.path.join(ROOT, "tools", "make_side_by_side.py"),
                 os.path.join(ROOT, "docs", "screenshots", "cast", name + ".jpg"), title,
                 cmp_prefix + "_orig_front.png", cmp_prefix + "_new_front.png",
-                cmp_prefix + "_orig_threequarter.png", cmp_prefix + "_new_threequarter.png"], "sbs")
+                cmp_prefix + "_orig_threequarter.png", cmp_prefix + "_new_threequarter.png"]
+               + (["--labels", "Original (1998)", "Remaster"] if mots else []), "sbs")
 
 
 def main():
-    names = sys.argv[1:] or list(CAST)
+    names = sys.argv[1:] or list(CAST)   # MotS characters by name: convert_cast.py mj
     ok = [n for n in names if convert(n)]
     print("converted %d/%d: %s" % (len(ok), len(names), " ".join(ok)))
     bad = [n for n in names if n not in ok]

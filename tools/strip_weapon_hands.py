@@ -8,6 +8,8 @@ This writes copies without the hand faces to hd/models_ja/weapons/ (installed wi
 by scripts/install_cast.sh).
 
     python3 tools/strip_weapon_hands.py
+    python3 tools/strip_weapon_hands.py --mots   Mysteries of the Sith's own weapons (Mara, once
+                                                 skinned, has her own hand too) -> hd/models_ja/weapons_mots
 """
 import os
 import sys
@@ -20,6 +22,12 @@ SRC = os.path.join(ROOT, "hd", "models_src", "3do")
 OUT = os.path.join(ROOT, "hd", "models_ja", "weapons")
 WEAPONS = ["bryg", "cong", "bowg", "fistg", "rldg", "rptg", "sabg", "seqg", "strg", "detg"]
 HAND_MATS = ("kyhand",)
+# MotS's third-person weapons that Jedi Knight doesn't have (the shared ones are identical files).
+MOTS = "--mots" in sys.argv
+if MOTS:
+    SRC = os.path.join(ROOT, "hd", "models_src_mots", "3do")
+    OUT = os.path.join(ROOT, "hd", "models_ja", "weapons_mots")
+    WEAPONS = ["blsg", "cbng", "flsg", "skrg", "sscg"]
 
 
 def strip(name):
@@ -49,7 +57,8 @@ if __name__ == "__main__":
     missing = [w for w in WEAPONS if not os.path.exists(os.path.join(SRC, w + ".3do"))]
     if missing:
         subprocess.run([sys.executable, "-I", os.path.join(ROOT, "tools", "gob_extract.py"),
-                        os.path.join(ROOT, "hd", "models_src")] + [w + ".3do" for w in missing], check=True)
+                        os.path.dirname(SRC)] + [w + ".3do" for w in missing]
+                       + (["--game", os.path.join(ROOT, "gamedata", "mots")] if MOTS else []), check=True)
     for w in WEAPONS:
         r = strip(w)
         print("%-6s %s" % (w, "missing" if r is None else "removed %d hand faces, kept %d" % r))

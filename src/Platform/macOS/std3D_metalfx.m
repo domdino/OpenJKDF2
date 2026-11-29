@@ -163,3 +163,4 @@ int std3D_MfxUpscaleTo(unsigned int dstFbo)
 int std3D_MfxTemporalAvailable(void) { return 0; }
 void std3D_MfxSetMode(int temporal) { (void)temporal; }
 void std3D_MfxSetFrame(const float* f, unsigned int depthBuf) { (void)f; (void)depthBuf; }
+void std3D_MfxSetFilm(float strength, float seed, float size) { (void)strength; (void)seed; (void)size; }   // grain stays in the grade pass here

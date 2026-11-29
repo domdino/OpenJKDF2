@@ -130,6 +130,14 @@ That breaks down into concrete engine work:
 
 Every comparison below is the real 1997 game (original models, textures and lighting) on the left and the remaster on the right. New work lands on feature branches first and merges here once it's been checked.
 
+**Where it stands, level by level.** The real 1997 game beside the remaster as it runs today on the native Metal renderer, with everything below switched on.
+
+![Storm and grass: the Maw, Sarris and Katarn's farm, 1997 vs remaster](../docs/screenshots/showcase-storms.jpg)
+
+![Interiors: Boc, Yun, the ascent and the cargo ship, 1997 vs remaster](../docs/screenshots/showcase-interiors.jpg)
+
+**Sharper, faster, more material.** Temporal MetalFX now gathers detail across frames (sub-pixel camera jitter plus motion vectors rebuilt from depth and the camera), so on normal-sized screens the game renders a quarter of the pixels and still looks close to native. The volumetric fog marches at half resolution with a depth-aware upscale, saving 3.6 ms a frame on a 7680x3240 screen. And the 827 HD textures that had no material maps now have roughness, metal, ambient occlusion and normal maps, learned from Texture God's own.
+
 **Rain on the storm levels.** The Maw, Sarris and the ascent now have the storm their skies promised (and Katarn's farm a drizzle). Streaks fall around the player in two layers, near and far, and stop under roofs, bridges and indoors, using a baked map of what's overhead. Where they land they splash, and open ground gets soaked: darker, glossy and rippled by the drops, so the reflections shimmer. ([clip](../docs/screenshots/stage3-rain-sarris.mp4))
 
 ![Sarris rooftop in the storm: 1997 vs rain, splashes and soaked ground](../docs/screenshots/stage3-rain-sarris.jpg)

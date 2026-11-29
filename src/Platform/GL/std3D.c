@@ -309,6 +309,7 @@ std3DSimpleTexStage std3D_ssaoMixStage;
 std3DSimpleTexStage std3D_gradeStage;
 static GLint std3D_gradeUniformLut = -1, std3D_gradeUniformLutSize = -1;
 static GLint std3D_gradeUniformDomainMin = -1, std3D_gradeUniformDomainMax = -1;
+static GLint std3D_gradeUniformFilm = -1; // Added (remaster): contrast and film grain
 static GLuint std3D_gradeLutTex = 0;
 static int std3D_gradeLutSize = 0;
 static float std3D_gradeLutDomainMin[3] = {0.0f, 0.0f, 0.0f};
@@ -708,6 +709,7 @@ int init_resources()
     std3D_gradeUniformLutSize = std3D_tryFindUniform(std3D_gradeStage.program, "lutSize");
     std3D_gradeUniformDomainMin = std3D_tryFindUniform(std3D_gradeStage.program, "lutDomainMin");
     std3D_gradeUniformDomainMax = std3D_tryFindUniform(std3D_gradeStage.program, "lutDomainMax");
+    std3D_gradeUniformFilm = std3D_tryFindUniform(std3D_gradeStage.program, "u_film");
     // Added (remaster): screen-space reflections
     if (!std3D_loadSimpleTexProgram("shaders/ssr", &std3D_ssrStage)) return false;
     std3D_ssrUniformProj = std3D_tryFindUniform(std3D_ssrStage.program, "u_proj");
@@ -1814,6 +1816,7 @@ int std3D_MfxUpscaleTo(unsigned int dstFbo);
 int std3D_MfxTemporalAvailable(void);                          // Added (remaster): temporal MetalFX (Metal build)
 void std3D_MfxSetMode(int temporal);
 void std3D_MfxSetFrame(const float* f, unsigned int depthBuf);
+void std3D_MfxSetFilm(float strength, float seed, float size);  // Added (remaster): grain after upscaling (Metal)
 static int std3D_UpscalerWanted(void);
 // Added (remaster): temporal MetalFX this frame. r_upscaler 1 = automatic: temporal where the window
 // is up to 12 megapixels (there it's both sharper and faster than spatial), spatial above that (on
@@ -4067,6 +4070,21 @@ void std3D_DrawSceneFbo()
             }
         }
 #endif
+        { // Added (remaster): contrast and film grain (r_contrast, r_filmGrain). Grain size: about one
+          // screen pixel per 900 lines of the window, so it looks the same on any screen; a new
+          // pattern 24 times a second. Added after upscaling on Metal, else here (in render pixels).
+            float grain = jkPlayer_filmGrain > 0.0 ? (float)jkPlayer_filmGrain : 0.0f;
+            float seed = (float)fmod(floor((double)SDL_GetTicksNS() / 1e9 * 24.0), 997.0);
+            float sizeWin = Window_ySize > 900 ? (float)Window_ySize / 900.0f : 1.0f;
+            float gradeGrain = grain;
+#if defined(MACOS) && defined(OPENJKDF2_METAL)
+            if (bMfx) { std3D_MfxSetFilm(grain, seed, sizeWin); gradeGrain = 0.0f; }
+            else std3D_MfxSetFilm(0.0f, 0.0f, 1.0f);
+#endif
+            float sizeGrade = sizeWin * (Window_ySize > 0 ? (float)std3D_pFb->grade.h / (float)Window_ySize : 1.0f);
+            gfx_ProgramUse(std3D_gradeStage.program);
+            gfx_Uniform4f(std3D_gradeUniformFilm, jkPlayer_contrast > 0.0 ? (float)jkPlayer_contrast : 0.0f, gradeGrain, seed, sizeGrade);
+        }
         std3D_DrawSimpleTex(&std3D_gradeStage, pGradeOut, std3D_pFb->grade.tex, 0, 0,
                             jkPlayer_gradeExposure, jkPlayer_gradeToneCurve ? 1.0 : 0.0,
                             std3D_gradeLutSize ? jkPlayer_gradeStrength : 0.0, 0);

@@ -1210,6 +1210,61 @@ static void gm_MfxMotionPass(void)
     gm_mfxHavePrev = 1;
 }
 
+// Added (remaster): film grain on the upscaled image (the grade pass adds it when nothing is
+// upscaled). Apple GPUs let a fragment shader read the pixel it's drawing over, so it's one cheap
+// full-screen draw on the window target. The maths of filmGrain in grade_f.glsl, with a cheaper
+// integer hash and without the colour tint (at 25 megapixels the sine hashes cost 1.1 ms).
+static float gm_film[4];   // strength, seed, size (pixels)
+static id<MTLRenderPipelineState> gm_filmPipe = nil;
+static const char* gm_filmSrc =
+"#include <metal_stdlib>\n"
+"using namespace metal;\n"
+"struct VO { float4 pos [[position]]; };\n"
+"vertex VO fg_v(uint vid [[vertex_id]]) { float2 p = float2((vid << 1) & 2, vid & 2); VO o; o.pos = float4(p * 2.0 - 1.0, 0.0, 1.0); return o; }\n"
+"static float fh(float2 q) { uint2 p = uint2(int2(floor(q)) + 65536); p = p * uint2(1597334673u, 3812015801u);\n"
+"  uint n = (p.x ^ p.y) * 1597334673u; return float(n) * (1.0 / 4294967296.0); }   // integer hash: much cheaper than sin\n"
+"static float fn(float2 p) { float2 i = floor(p), f = p - i; f = f * f * (3.0 - 2.0 * f);\n"
+"  return mix(mix(fh(i), fh(i + float2(1, 0)), f.x), mix(fh(i + float2(0, 1)), fh(i + float2(1, 1)), f.x), f.y); }\n"
+"fragment half4 fg_f(VO in [[stage_in]], half4 dst [[color(0)]], constant float4& u [[buffer(0)]]) {\n"
+"  float3 c = float3(dst.rgb);\n"
+"  float2 p = in.pos.xy / max(u.z, 1.0) + float2(u.y * 37.1, u.y * 11.7);\n"
+"  float g = fn(p) + fn(p * 1.93 + 5.2) - 1.0;\n"
+
+"  float l = dot(c, float3(0.2126, 0.7152, 0.0722));\n"
+"  float w = mix(0.35, 1.0, clamp(4.0 * l * (1.0 - l), 0.0, 1.0));\n"
+"  c += g * u.x * 0.09 * w;\n"
+"  return half4(half3(clamp(c, 0.0, 1.0)), dst.a);\n"
+"}\n";
+
+void std3D_MfxSetFilm(float strength, float seed, float size) { gm_film[0] = strength; gm_film[1] = seed; gm_film[2] = size; }
+
+static void gm_FilmPass(void)
+{
+    if (gm_film[0] <= 0.0f || !gm_winTex) return;
+    if (!gm_filmPipe) {
+        NSError* err = nil;
+        id<MTLLibrary> lib = [gm_dev newLibraryWithSource:[NSString stringWithUTF8String:gm_filmSrc] options:nil error:&err];
+        if (!lib) { printf("gfx_metal: film grain shader: %s\n", err.localizedDescription.UTF8String); gm_film[0] = 0; return; }
+        MTLRenderPipelineDescriptor* pd = [MTLRenderPipelineDescriptor new];
+        pd.vertexFunction = [lib newFunctionWithName:@"fg_v"];
+        pd.fragmentFunction = [lib newFunctionWithName:@"fg_f"];
+        pd.colorAttachments[0].pixelFormat = gm_winTex.pixelFormat;
+        gm_filmPipe = [gm_dev newRenderPipelineStateWithDescriptor:pd error:&err];
+        if (!gm_filmPipe) { printf("gfx_metal: film grain pipeline: %s\n", err.localizedDescription.UTF8String); gm_film[0] = 0; return; }
+    }
+    gm_EndEncoder();
+    MTLRenderPassDescriptor* rp = [MTLRenderPassDescriptor renderPassDescriptor];
+    rp.colorAttachments[0].texture = gm_winTex;
+    rp.colorAttachments[0].loadAction = MTLLoadActionLoad;
+    rp.colorAttachments[0].storeAction = MTLStoreActionStore;
+    id<MTLRenderCommandEncoder> e = [gm_CommandBuffer() renderCommandEncoderWithDescriptor:rp];
+    [e setRenderPipelineState:gm_filmPipe];
+    float u[4] = {gm_film[0], gm_film[1], gm_film[2], 0.0f};
+    [e setFragmentBytes:u length:sizeof(u) atIndex:0];
+    [e drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+    [e endEncoding];
+}
+
 int std3D_MfxUpscaleTo(unsigned int dstFbo)
 {
     GMTex* in = gm_Obj(gm_mfxIn);
@@ -1229,6 +1284,7 @@ int std3D_MfxUpscaleTo(unsigned int dstFbo)
         gm_mfxT.reset = gm_mfxFrame[20] > 0.5f || !gm_mfxHavePrev;
         gm_mfxT.depthReversed = NO;
         [gm_mfxT encodeToCommandBuffer:gm_CommandBuffer()];
+        gm_FilmPass();
         return 1;
     }
     if (!gm_mfx || dstFbo != 0 || ![in isKindOfClass:[GMTex class]] || !gm_winTex) return 0;
@@ -1238,5 +1294,6 @@ int std3D_MfxUpscaleTo(unsigned int dstFbo)
     gm_mfx.inputContentWidth = gm_mfxInW;
     gm_mfx.inputContentHeight = gm_mfxInH;
     [gm_mfx encodeToCommandBuffer:gm_CommandBuffer()];
+    gm_FilmPass();
     return 1;
 }

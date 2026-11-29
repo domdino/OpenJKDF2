@@ -23,6 +23,7 @@ struct U {
     float param1;
     float param2;
     float param3;
+    float4 u_film;
     float gfx_yflip;
     float gfx_targetH;
 };
@@ -49,6 +50,7 @@ struct FOut {
 #define param1 (gfxU->param1)
 #define param2 (gfxU->param2)
 #define param3 (gfxU->param3)
+#define u_film (gfxU->u_film)
 #define gfx_yflip (gfxU->gfx_yflip)
 #define gfx_targetH (gfxU->gfx_targetH)
 #define GFX_DFDY(x) (gfx_yflip > 0.5 ? dfdy(x) : -dfdy(x))
@@ -82,10 +84,12 @@ void run()
 #undef param1
 #undef param2
 #undef param3
+#undef u_film
 #undef gfx_yflip
 #undef gfx_targetH
 #undef GFX_DFDY
-vertex V2F vmain(VIn in [[stage_in]], constant U& u [[buffer(1)]])
+vertex V2F vmain(VIn in [[stage_in]],
+                 constant U& u [[buffer(1)]])
 {
     VCtx c;
     c.gfxU = &u;
@@ -115,6 +119,7 @@ vertex V2F vmain(VIn in [[stage_in]], constant U& u [[buffer(1)]])
 #define param1 (gfxU->param1)
 #define param2 (gfxU->param2)
 #define param3 (gfxU->param3)
+#define u_film (gfxU->u_film)
 #define gfx_yflip (gfxU->gfx_yflip)
 #define gfx_targetH (gfxU->gfx_targetH)
 #define GFX_DFDY(x) (gfx_yflip > 0.5 ? dfdy(x) : -dfdy(x))
@@ -146,6 +151,26 @@ float3 highlightRollOff(float3 c)
     return mix(c, rolled, step(knee, c));
 }
 
+
+
+
+float filmHash(float2 p) { return fract(sin(dot(p, float2(12.9898, 78.233))) * 43758.5453); }
+float filmNoise(float2 p)
+{
+    float2 i = floor(p), f = p - i;
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(filmHash(i), filmHash(i + float2(1.0, 0.0)), f.x), mix(filmHash(i + float2(0.0, 1.0)), filmHash(i + float2(1.0, 1.0)), f.x), f.y);
+}
+float3 filmGrain(float3 c, float2 px, float strength, float seed, float size)
+{
+    float2 p = px / max(size, 1.0) + float2(seed * 37.1, seed * 11.7);
+    float g = (filmNoise(p) + filmNoise(p * 1.93 + 5.2) - 1.0);              
+    float3 tint = float3(filmNoise(p + 31.0), filmNoise(p + 57.0), filmNoise(p + 83.0)) - 0.5;
+    float l = dot(c, float3(0.2126, 0.7152, 0.0722));
+    float w = mix(0.35, 1.0, clamp(4.0 * l * (1.0 - l), 0.0, 1.0));         
+    return c + (float3(g) + tint * 0.25) * strength * 0.09 * w;
+}
+
 float3 applyLut(float3 c)
 {
     float3 t = clamp((c - lutDomainMin) / (lutDomainMax - lutDomainMin), 0.0, 1.0);
@@ -166,6 +191,11 @@ void run()
         c = mix(c, applyLut(c), clamp(param3, 0.0, 1.0));
 
     
+    if (u_film.x > 0.0) c = mix(c, c * c * (3.0 - 2.0 * c), clamp(u_film.x, 0.0, 1.0));
+    
+    if (u_film.y > 0.0) c = filmGrain(c, gl_FragCoord.xy, u_film.y, u_film.z, u_film.w);
+
+    
     float n = fract(sin(dot(gl_FragCoord.xy, float2(12.9898, 78.233))) * 43758.5453);
     c += (n - 0.5) / 255.0;
 
@@ -181,6 +211,7 @@ void run()
 #undef param1
 #undef param2
 #undef param3
+#undef u_film
 #undef gfx_yflip
 #undef gfx_targetH
 #undef GFX_DFDY

@@ -39,7 +39,9 @@ def chain_flat_skeleton(arm):
     """Jedi Outcast models (Mara): their skeleton is flat (forearms, hands and every finger joint
     hang straight off the chest), so curling a finger's first joint would leave the rest of the
     finger behind. Rebuild Academy's chains: upper arm > forearm > hand > finger joints, knuckle
-    bones (mc*) on the nearer hand. No-op on Academy models (see ja_to_jk.attach_extremities)."""
+    bones (mc*) on the nearer hand. Academy hangs its finger joints off the forearm too, so this
+    also changes an Academy fist (the second joint now follows the first as it curls); Kyle's
+    arms.json was made before this and hasn't been re-extracted."""
     bpy.context.view_layer.objects.active = arm
     bpy.ops.object.mode_set(mode="EDIT")
     eb = arm.data.edit_bones

@@ -60,6 +60,15 @@ CAST = {
 MOTS = {
     # Mara Jade from the DF2 skin pack (MOTS_Mara.pk3, 2009), modelled on her MotS look.
     "mj": ("MOTS_Mara", "default", "Mara Jade"),
+    # Kaerobani's pirates: p1/p3 wear caps, goggles and a brown vest (the Academy mercenary is a
+    # close match); p2/p4 are a lanky bald type in braces. No close Academy match: the mercenary's
+    # "racto" skin (bearded, teal jacket, bandolier) read as a pirate best of the prisoner (an
+    # orange jumpsuit), the prisoner's "merchant" outfit and the mercenary's red skin.
+    "p1": ("human_merc", "default", "Pirate (goggles, rifle)"),
+    "p3": ("human_merc", "default", "Pirate (goggles, rail detonator)"),
+    "p2": ("human_merc", "racto", "Pirate (bearded, rifle)"),
+    "p4": ("human_merc", "racto", "Pirate (bearded, variant 2)"),
+    "wq": ("weequay", "default", "Weequay"),
 }
 SRC_MOTS = os.path.join(ROOT, "hd", "models_src_mots")
 JA_DF2 = os.path.join(ROOT, "hd", "ja_df2")
@@ -113,6 +122,8 @@ def convert(name):
     mots = name in MOTS
     e = MOTS[name] if mots else CAST[name]
     src, ja_base = (SRC_MOTS, JA_DF2) if mots else (SRC, JA)
+    if mots and os.path.isdir(os.path.join(JA, "models", "players", e[0])):
+        ja_base = JA   # an Academy character: Academy's own base (and skeleton)
     ja, skin, title = e[:3]
     target = e[3] if len(e) > 3 else name
     scale_ref = ["--scale-ref", os.path.join(src, "3do", e[4] + ".3do")] if len(e) > 4 else []

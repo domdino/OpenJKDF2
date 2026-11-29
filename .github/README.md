@@ -42,7 +42,7 @@ That breaks down into concrete engine work:
 | 3 | HD textures with material maps, true-colour replacement loader | In progress |
 | 4 | Models: Blender import/export for .3DO and .KEY, new Kyle and stormtroopers | In progress |
 | 5 | Cutscenes: upscaled and graded, played from modern video files | In progress |
-| 6 | Mysteries of the Sith: the same treatment for the expansion | In progress: all 14 levels baked, HD textures, shared cast, Mara |
+| 6 | Mysteries of the Sith: the same treatment for the expansion | In progress: all 14 levels baked, HD textures, characters (746 of 1,243) |
 
 ### Stage 2 checklist
 
@@ -135,7 +135,8 @@ That breaks down into concrete engine work:
 - [x] HD textures from JKM Remastered 3.0 (1,105 textures), glow and starfield fixes
 - [x] Starfields visible through fog and haze
 - [x] The Jedi Knight cast in MotS (stormtroopers, officers, commandos, Grans, Rodians, Trandoshans, Ugnaughts: 376 of its 1,243 characters)
-- [ ] HD models for MotS's own characters (pirates, Weequays and others)
+- [x] Kaerobani's pirates and the Weequays
+- [ ] HD models for the rest of MotS's own characters (Gamorreans, Noghri and others)
 - [ ] Tune the open looks: Katraasii's fog over the courtyard, the lower Sith doorway glow
 - [ ] Texture God for the textures no pack covers
 - [x] Mara Jade HD model (skinned, with her own hands on every third-person weapon)
@@ -145,6 +146,10 @@ That breaks down into concrete engine work:
 ## Latest
 
 Every comparison below is the real 1997 game (original models, textures and lighting) on the left and the remaster on the right. New work lands on feature branches first and merges here once it's been checked.
+
+**Pirates and Weequays.** Kaerobani's pirates and the Weequays get Jedi Academy models too: with Mara, 746 of the expansion's 1,243 characters are now HD.
+
+![Mysteries of the Sith: 1998 pirates and Weequays vs the remaster](../docs/screenshots/mots-pirates.jpg)
 
 **Mara Jade.** The expansion's hero gets a modern model: the MotS-styled Mara from the DF2 skin pack (a 2009 Jedi Outcast character), fitted onto her 1998 skeleton so she plays every original animation, and holding every weapon in her own hands.
 

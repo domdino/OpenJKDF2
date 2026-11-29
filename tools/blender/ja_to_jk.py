@@ -258,7 +258,9 @@ def attach_extremities(arm):
     bones hang directly off the chest or pelvis. The posing below moves each limb by its chain
     (an upper arm carries its forearm and hand), so on a flat skeleton the unposed bones stay
     behind and the skin stretches out to them. Rest positions don't change, so the skin binding
-    is unaffected. Knuckle bones (mc*) get the nearer hand. No-op on Academy models.
+    is unaffected. Knuckle bones (mc*) get the nearer hand. Academy's limb chains already match,
+    but its fingers hang off the forearm, not the hand, so they now move with the hand when it is
+    snapped onto JK's wrist (before, they stayed with the forearm: a small stretch at the fingers).
     """
     anchors = {"lhand": "lhand", "rhand": "rhand", "lfoot": "ltalus", "rfoot": "rtalus"}
     bpy.context.view_layer.objects.active = arm

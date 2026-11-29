@@ -237,7 +237,7 @@ Extract your own copy of the game into `gamedata/jk1/`. For the GOG installer: `
 scripts/run.sh
 ```
 
-`scripts/build.sh metal` builds the native Metal renderer (`OpenJKDF2-Metal.app`), and `scripts/make_launcher.sh` puts a double-click launcher on the Desktop that opens it.
+`scripts/build.sh metal` builds the native Metal renderer (`OpenJKDF2-Metal.app`), and `scripts/make_launcher.sh` puts a double-click launcher on the Desktop that opens it (`GAME=mots scripts/make_launcher.sh` makes the Mysteries of the Sith one).
 
 To see the remastered look, open the console in game (backtick) and type `remaster 1`. Colour grades live in `grade/`; the game reloads `grade/default.cube` live whenever it changes.
 

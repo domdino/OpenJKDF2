@@ -8,8 +8,11 @@
 # It opens the Metal build (OpenJKDF2-Metal.app, scripts/build.sh metal), falling back to the
 # OpenGL one if that isn't built. RENDERER=gl makes a second launcher that always opens the
 # OpenGL build, "Jedi Knight Remaster (OpenGL).app", in ~/Applications by default.
+# GAME=mots makes "Mysteries of the Sith Remaster.app" instead (data in gamedata/mots, the
+# MotS GOG icon, the engine started with -motsCompat; run.sh mots once first for its links).
 set -e
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+GAME="${GAME:-jk1}"
 if [ "${RENDERER:-metal}" = "gl" ]; then
     DEST="${1:-$HOME/Applications}"
     APP="$DEST/Jedi Knight Remaster (OpenGL).app"
@@ -21,9 +24,26 @@ else
     NAME="Jedi Knight Remaster"; BUNDLE_ID="com.dom.jediknight.launcher"
     ENGINE="OpenJKDF2-Metal.app"; FALLBACK="OpenJKDF2.app"
 fi
+DATAENV="OPENJKDF2_ROOT"; ARGS=""; LOGNAME="JediKnightRemaster"; EXTRAENV=""
+if [ "$GAME" = "mots" ]; then
+    APP="$(echo "$APP" | sed 's/Jedi Knight Remaster/Mysteries of the Sith Remaster/')"
+    NAME="$(echo "$NAME" | sed 's/Jedi Knight Remaster/Mysteries of the Sith Remaster/')"
+    BUNDLE_ID="$(echo "$BUNDLE_ID" | sed 's/jediknight/mots/')"
+    DATAENV="OPENJKMOTS_ROOT"; ARGS=" --args -motsCompat"; LOGNAME="MotSRemaster"
+    # OPENJKDF2_ROOT too: the engine picks its data folder before it has read -motsCompat, so at
+    # that point it reads the Jedi Knight variable (without it, it hangs probing a default folder).
+    EXTRAENV=" --env OPENJKDF2_ROOT=\"\$ROOT/gamedata/mots\""
+    # The links run.sh mots makes (grading, HD packs and light maps, HD cutscenes); the launcher
+    # can't make them itself, since it can't write to the drive.
+    [ -d "$ROOT/gamedata/mots" ] || { echo "No Mysteries of the Sith data in gamedata/mots"; exit 1; }
+    [ -e "$ROOT/gamedata/mots/grade" ] || ln -s "$ROOT/grade" "$ROOT/gamedata/mots/grade"
+    [ -d "$ROOT/hd/jkgm" ] && [ ! -e "$ROOT/gamedata/mots/jkgm" ] && ln -s "$ROOT/hd/jkgm" "$ROOT/gamedata/mots/jkgm"
+    mkdir -p "$ROOT/hd/video_mots"
+    [ -e "$ROOT/gamedata/mots/hdvideo" ] || ln -s "$ROOT/hd/video_mots" "$ROOT/gamedata/mots/hdvideo"
+fi
 mkdir -p "$DEST"
 TMP="$(mktemp -d)"
-ICO="$(ls "$ROOT"/gamedata/jk1/goggame-*.ico 2>/dev/null | head -1)"
+ICO="$(ls "$ROOT"/gamedata/$GAME/goggame-*.ico 2>/dev/null | head -1)"
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -63,7 +83,7 @@ EOF
 # settings run.sh uses. The log goes to ~/Library/Logs/JediKnightRemaster.log.
 cat > "$APP/Contents/MacOS/launcher" <<EOF
 #!/bin/sh
-# Jedi Knight Remaster launcher (scripts/make_launcher.sh).
+# $NAME launcher (scripts/make_launcher.sh).
 ROOT="$ROOT"
 ENGINE="$ENGINE"
 [ -d "\$ROOT/\$ENGINE" ] || ENGINE="$FALLBACK"
@@ -71,8 +91,8 @@ if [ ! -d "\$ROOT/\$ENGINE" ]; then
     /usr/bin/osascript -e 'display dialog "Can'"'"'t find the game at $ROOT. Is the drive connected?" buttons {"OK"} default button 1 with icon stop' >/dev/null
     exit 1
 fi
-LOG="\$HOME/Library/Logs/JediKnightRemaster.log"
-exec /usr/bin/open -n -a "\$ROOT/\$ENGINE" --env OPENJKDF2_ROOT="\$ROOT/gamedata/jk1" --stdout "\$LOG" --stderr "\$LOG"
+LOG="\$HOME/Library/Logs/$LOGNAME.log"
+exec /usr/bin/open -n -a "\$ROOT/\$ENGINE" --env $DATAENV="\$ROOT/gamedata/$GAME"$EXTRAENV --stdout "\$LOG" --stderr "\$LOG"$ARGS
 EOF
 chmod +x "$APP/Contents/MacOS/launcher"
 codesign --force -s - "$APP" >/dev/null 2>&1 || true

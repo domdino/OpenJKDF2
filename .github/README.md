@@ -83,7 +83,7 @@ That breaks down into concrete engine work:
 - [x] Importer for Texture God output (my own AI upscaling and PBR pipeline)
 - [x] First full Texture God batch in game (217 level textures, gritty look, own pack)
 - [x] Texture God on every level, including per-level palette variants (507 textures in game)
-- [ ] Roughness and normal maps for the wet, grimy look (loader support plus generation)
+- [x] Roughness and normal maps for the wet, grimy look: Texture God's where it has them, and learned from them for the 693 textures it hasn't done
 - [ ] Upscale and hand-finish key textures (hangar, Nar Shaddaa, Kyle)
 - [x] Procedural water: 3D swell on a fine mesh, ripples, sky and scene reflections, open vs covered (every level with water)
 - [x] MetalFX upscaling (Apple's upscaler) on top of the OpenGL renderer: +43 % on a 7680x3240 ultrawide, +92 % at laptop size with the full remaster look ([plan](../docs/metal-plan.md))

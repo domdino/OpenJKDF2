@@ -43,5 +43,5 @@ void main(void)
     vec3 c = texture(tex, f_uv).rgb;
     float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
     vec3 tint = mix(vec3(0.35, 0.55, 1.0) * l * 1.6, c, 0.25);
-    fragColor = vec4(tint * param1 * 10.0, 1.0);   // r_anamorphic 0.5 = a clear but tasteful streak
+    fragColor = vec4(tint * param1 * 2.0, 1.0);    // r_anamorphic 0.5 = a subtle streak (Dom: 80% less than the first cut)
 }

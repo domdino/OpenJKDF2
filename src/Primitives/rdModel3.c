@@ -97,6 +97,7 @@ static void rdModel3_FreeSkin(rdMesh* pMesh)
     if (pSkin->aSkinned) RDROID_FREE(pSkin->aSkinned);
     if (pSkin->aSkinnedNormals) RDROID_FREE(pSkin->aSkinnedNormals);
     if (pSkin->aBindToNode) RDROID_FREE(pSkin->aBindToNode);
+    if (pSkin->aFaceNode) RDROID_FREE(pSkin->aFaceNode);
     RDROID_FREE(pSkin);
     pMesh->pSkin = NULL;
 }
@@ -182,6 +183,26 @@ static void rdModel3_LoadSkin(const char* pModelPath, rdModel3* pModel3)
             pMesh->pSkin = pSkin;
             rdModel3_FreeSkin(pMesh);
             break;
+        }
+        // Added (dismemberment): the node each face mostly follows.
+        pSkin->aFaceNode = (int*)RDROID_ALLOC(sizeof(int) * (pMesh->numFaces ? pMesh->numFaces : 1));
+        for (int f = 0; f < pMesh->numFaces; f++) {
+            flex_t acc[RDPUPPET_MAX_NODES];
+            memset(acc, 0, sizeof(acc));
+            rdFace* face = &pMesh->faces[f];
+            int best = pSkin->meshNode;
+            flex_t bestW = 0;
+            for (int i = 0; i < face->numVertices; i++) {
+                int v = face->vertexPosIdx[i];
+                if (v < 0 || v >= numVerts) continue;
+                for (int k = 0; k < RDSKIN_MAX_INFLUENCES; k++) {
+                    int node = pSkin->aNodes[v * RDSKIN_MAX_INFLUENCES + k];
+                    if (node < 0 || node >= RDPUPPET_MAX_NODES) continue;
+                    acc[node] += pSkin->aWeights[v * RDSKIN_MAX_INFLUENCES + k];
+                    if (acc[node] > bestW) { bestW = acc[node]; best = node; }
+                }
+            }
+            pSkin->aFaceNode[f] = best;
         }
         pMesh->pSkin = pSkin;
         // A skinned mesh moves away from its node, so cull with a generous radius.
@@ -1563,6 +1584,28 @@ int rdModel3_ReplaceMesh(rdModel3 *pModel, int geosetNum, int meshNum, rdMesh *p
 }
 
 // MOTS altered (RGB aLights)
+// Added (remaster): dismemberment, see rdModel3.h
+rdModel3_DismemberHook_t rdModel3_pDismemberHook = NULL;
+static const uint8_t* rdModel3_pNodeShow = NULL;   // for the model being drawn; NULL = everything
+static uint8_t rdModel3_aAmputShow[RDPUPPET_MAX_NODES];
+
+static const uint8_t* rdModel3_AmputationMask(rdThing* pThing)
+{
+    rdModel3* pModel = pThing->model3;
+    if (!pThing->paJointAmputationFlags || !pModel || pModel->numHNodes > RDPUPPET_MAX_NODES) return NULL;
+    int any = 0;
+    for (uint32_t n = 0; n < pModel->numHNodes; n++) any |= pThing->paJointAmputationFlags[n];
+    if (!any) return NULL;
+    for (uint32_t n = 0; n < pModel->numHNodes; n++) {
+        rdHierarchyNode* p = &pModel->aHierarchyNodes[n];
+        int show = 1;
+        for (; p; p = p->parent)
+            if (p->idx < pModel->numHNodes && pThing->paJointAmputationFlags[p->idx]) { show = 0; break; }
+        rdModel3_aAmputShow[pModel->aHierarchyNodes[n].idx] = show;
+    }
+    return rdModel3_aAmputShow;
+}
+
 int rdModel3_Draw(rdThing *pThing, rdMatrix34 *pPlacement)
 {
     int frustumCull;
@@ -1622,6 +1665,8 @@ int rdModel3_Draw(rdThing *pThing, rdMatrix34 *pPlacement)
     {
         rdPuppet_BuildJointMatrices(pCurThing, pPlacement);
     }
+    rdModel3_pNodeShow = rdModel3_pDismemberHook ? rdModel3_pDismemberHook(pCurThing, pPlacement) : NULL; // Added (remaster)
+    if (!rdModel3_pNodeShow) rdModel3_pNodeShow = rdModel3_AmputationMask(pCurThing);
 
     curGeometryMode = pCurThing->curGeoMode;
     if ( curGeometryMode >= rdroid_g_curGeometryMode )
@@ -1664,6 +1709,7 @@ int rdModel3_Draw(rdThing *pThing, rdMatrix34 *pPlacement)
     
     // JKDF2 inlined
     rdModel3_DrawHNode(pCurModel3->aHierarchyNodes);
+    rdModel3_pNodeShow = NULL; // Added (remaster)
 #if 0
     rdDebug_DrawBoundingBox(pPlacement, pCurModel3->radius, 0xFF0000FF);
 #endif
@@ -1676,7 +1722,8 @@ void rdModel3_DrawHNode(rdHierarchyNode *pNode)
 {
     rdHierarchyNode *iter;
 
-    if ( pNode->meshIdx != -1 ) {
+    if ( pNode->meshIdx != -1
+         && (!rdModel3_pNodeShow || rdModel3_pNodeShow[pNode->idx] || rdModel3_pCurGeoset->aMeshes[pNode->meshIdx].pSkin) ) { // Added (remaster): dismemberment
 
         // MOTS added:
         if (pNode->flags & 2) {
@@ -1890,9 +1937,11 @@ void rdModel3_DrawMesh(rdMesh *pMesh, rdMatrix34 *orient)
     rdroid_g_curRenderOptions |= 1;
 #endif
 
+    const int* aFaceNode = (rdModel3_pNodeShow && pMesh->pSkin) ? pMesh->pSkin->aFaceNode : NULL; // Added (remaster): dismemberment
     for (int i = 0; i < pMesh->numFaces; i++)
     {
         int flags = 0;
+        if (aFaceNode && !rdModel3_pNodeShow[aFaceNode[i]]) { ++face; continue; } // Added (remaster)
         flex_t normalCheck = (localCamera.y - pCurMesh->aVertices[*face->vertexPosIdx].y) * face->normal.y
            + (localCamera.x - pCurMesh->aVertices[*face->vertexPosIdx].x) * face->normal.x
            + (localCamera.z - pCurMesh->aVertices[*face->vertexPosIdx].z) * face->normal.z;

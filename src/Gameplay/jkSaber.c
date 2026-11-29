@@ -1,4 +1,5 @@
 #include "jkSaber.h"
+#include "Gameplay/jkDismember.h" // Added (remaster)
 
 #include "World/jkPlayer.h"
 #include "Engine/rdroid.h"
@@ -297,6 +298,8 @@ void  jkSaber_UpdateCollision2(SithThing *pPlayerThing,rdVector3 *pSaberPos,rdVe
                 jkSaber_SpawnSparks(playerInfo, &local_54, pSectorIter, SPARKTYPE_BLOOD);
 
                 sithThing_DamageThing(searchResult->pThingCollided, pPlayerThing, pCollideInfo->damage, SITH_DAMAGE_SABER);
+                if (jkDismember_SaberHit(searchResult->pThingCollided, pPlayerThing, &local_54, pSectorIter) && playerInfo->blood_sparks) // Added (remaster)
+                    sithThing_CreateThingAtPos(playerInfo->blood_sparks, &local_54, &rdroid_identMatrix34, pSectorIter, 0);
                 pCollideInfo->damagedThings[pCollideInfo->numDamagedThings++] = searchResult->pThingCollided;
                 break;
             }
@@ -334,6 +337,8 @@ void  jkSaber_UpdateCollision2(SithThing *pPlayerThing,rdVector3 *pSaberPos,rdVe
             jkSaber_SpawnSparks(playerInfo, &local_54, pSectorIter, SPARKTYPE_BLOOD);
 
             sithThing_DamageThing(resultThing, pPlayerThing, pCollideInfo->damage, SITH_DAMAGE_SABER);
+            if (jkDismember_SaberHit(resultThing, pPlayerThing, &local_54, pSectorIter) && playerInfo->blood_sparks) // Added (remaster)
+                sithThing_CreateThingAtPos(playerInfo->blood_sparks, &local_54, &rdroid_identMatrix34, pSectorIter, 0);
             pCollideInfo->damagedThings[pCollideInfo->numDamagedThings++] = searchResult->pThingCollided;
             break;
         }

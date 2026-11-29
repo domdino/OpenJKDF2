@@ -216,8 +216,9 @@ void rdThing_AccumulateMatrices(rdThing *pThing, rdHierarchyNode *pNode, rdMatri
     childIter = pNode->child;
     for (int i = 0; i < pNode->numChildren; i++)
     {
-        if ( !pThing->paJointAmputationFlags[childIter->idx] )
-            rdThing_AccumulateMatrices(pThing, childIter, &pThing->paJointMatrices[pNode->idx]);
+        // Added (remaster): amputated nodes too. They aren't drawn, but a skinned mesh's vertices
+        // near the cut still follow them partly (dismemberment), so they need real matrices.
+        rdThing_AccumulateMatrices(pThing, childIter, &pThing->paJointMatrices[pNode->idx]);
         childIter = childIter->nextSibling;
     }
 }

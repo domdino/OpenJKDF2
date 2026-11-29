@@ -18,7 +18,7 @@ if [ "$1" = "--remove" ]; then
         rm -f "$DATA/3do/$n.3do" "$DATA/3do/$n.skn"
         for m in "$d"mat/*.mat; do [ -f "$m" ] && rm -f "$DATA/3do/mat/$(basename "$m")"; done
     done
-    for w in hd/models_ja/weapons/*.3do hd/models_ja/weapons_mots/*.3do hd/models_ja/saber/*.3do hd/models_ja/fp/*.3do hd/models_ja/fp/*.skn hd/models_ja/fp_jke/*.3do hd/models_ja/tp_jke/*.3do; do [ -f "$w" ] && rm -f "$DATA/3do/$(basename "$w")"; done
+    for w in hd/models_ja/weapons/*.3do hd/models_ja/weapons_mots/*.3do hd/models_ja/fp_mots/*.3do hd/models_ja/fp_mots/*.skn hd/models_ja/saber/*.3do hd/models_ja/fp/*.3do hd/models_ja/fp/*.skn hd/models_ja/fp_jke/*.3do hd/models_ja/tp_jke/*.3do; do [ -f "$w" ] && rm -f "$DATA/3do/$(basename "$w")"; done
     echo "removed converted models from $DATA/3do"
     exit 0
 fi
@@ -27,7 +27,7 @@ mkdir -p "$DATA/3do/mat"
 # HD textures for the characters live in the HD pack folder; make sure the data folder sees it.
 [ -e "$DATA/jkgm" ] || ln -s "$PWD/hd/jkgm" "$DATA/jkgm"
 names="$*"
-[ -n "$names" ] || names=$(ls hd/models_ja | grep -v '^weapons$\|^weapons_mots$\|^fp$\|^fp_jke$\|^tp_jke$\|^saber$')
+[ -n "$names" ] || names=$(ls hd/models_ja | grep -v '^weapons$\|^weapons_mots$\|^fp_mots$\|^fp$\|^fp_jke$\|^tp_jke$\|^saber$')
 # Mysteries of the Sith's own characters (Mara) only go into MotS.
 MOTS_ONLY="mj"
 if [ "${GAME:-}" != "mots" ] && [ -z "$*" ]; then
@@ -60,6 +60,19 @@ if [ "${GAME:-}" = "mots" ]; then
         cp hd/models_ja/weapons/*.3do hd/models_ja/weapons_mots/*.3do "$DATA/3do/"
         cp hd/models_ja/saber/sabg.3do "$DATA/3do/"
         echo "installed the handless third-person weapons and the new saber hilt for Mara"
+    fi
+    # First person: Kyle (the player in s1l1-s1l4) uses Jedi Knight's view models (bryv.3do ...,
+    # identical files), so our Kyle arms; Mara uses her own (bryv_m.3do ..., tools/make_fp_hands.py
+    # --mots). bowv and cbnv are shared by both in MotS and get Mara's arms (she plays most of it).
+    if printf '%s\n' $names | grep -qx ky && [ -f hd/models_ja/fp/bryv.3do ]; then
+        cp hd/models_ja/saber/sabv.3do hd/models_ja/fp/*.3do hd/models_ja/fp/*.skn "$DATA/3do/"
+        cp hd/models_ja/fp/mat/*.mat hd/models_ja/saber/mat/*.mat "$DATA/3do/mat/"
+        echo "installed Kyle's first-person arms"
+    fi
+    if printf '%s\n' $names | grep -qx mj && [ -f hd/models_ja/fp_mots/bryv_m.3do ]; then
+        cp hd/models_ja/fp_mots/*.3do hd/models_ja/fp_mots/*.skn "$DATA/3do/"
+        cp hd/models_ja/fp_mots/mat/*.mat "$DATA/3do/mat/"
+        echo "installed Mara's first-person arms"
     fi
     echo "installed $count character(s) and the weapon/saber pickups into $DATA/3do (Mysteries of the Sith)"
     exit 0

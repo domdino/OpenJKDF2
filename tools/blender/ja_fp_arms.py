@@ -35,6 +35,43 @@ def role_of(group, side):
     return ROLE.get(g)
 
 
+def chain_flat_skeleton(arm):
+    """Jedi Outcast models (Mara): their skeleton is flat (forearms, hands and every finger joint
+    hang straight off the chest), so curling a finger's first joint would leave the rest of the
+    finger behind. Rebuild Academy's chains: upper arm > forearm > hand > finger joints, knuckle
+    bones (mc*) on the nearer hand. No-op on Academy models (see ja_to_jk.attach_extremities)."""
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.mode_set(mode="EDIT")
+    eb = arm.data.edit_bones
+    want = {}
+    for s in "lr":
+        want.update({s + "humerusX": s + "humerus", s + "radius": s + "humerus", s + "radiusX": s + "radius",
+                     s + "hand": s + "radius"})
+        for d in ("d1", "d2", "d3", "d4", "d5"):
+            want["%s_%s_j1" % (s, d)] = s + "hand"
+            want["%s_%s_j2" % (s, d)] = "%s_%s_j1" % (s, d)
+            want["%s_%s_j3" % (s, d)] = "%s_%s_j2" % (s, d)
+    for b in eb:
+        if b.name.startswith("mc") and "lhand" in eb and "rhand" in eb:
+            want[b.name] = min(("lhand", "rhand"), key=lambda h: (eb[h].head - b.head).length)
+    moved = []
+    for child, parent in want.items():
+        if child not in eb or parent not in eb:
+            continue
+        p, chain = eb[child].parent, set()
+        while p:
+            chain.add(p.name)
+            p = p.parent
+        if parent not in chain:
+            eb[child].use_connect = False
+            eb[child].parent = eb[parent]
+            moved.append(child)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    if moved:
+        log("chained a flat (Jedi Outcast) skeleton:", len(moved), "bones")
+    return bool(moved)
+
+
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:]
     glm, base, skin, out = argv[:4]
@@ -55,6 +92,7 @@ def main():
                     break
     bpy.ops.import_scene.glm(filepath=glm, skin=skin, basepath=base, guessTextures=False)
     arm = [o for o in bpy.data.objects if o.type == "ARMATURE"][0]
+    flat = chain_flat_skeleton(arm)
     A = arm.matrix_world
     if subdiv:
         # Round the low-poly sleeves: Catmull-Clark on the rest mesh, applied under the armature
@@ -103,6 +141,24 @@ def main():
                 pb.matrix = A.inverted() @ R @ A @ pb.matrix
                 bpy.context.view_layer.update()
         bpy.context.view_layer.update()
+        if flat:
+            # Outcast hands rest with the thumb straight out to the side; the small fold above
+            # leaves it sticking out of the fist. Swing the whole thumb (from its base) most of
+            # the way towards the curled fingers' middle joints so it wraps the grip.
+            j1 = arm.pose.bones.get(side + "_d1_j1")
+            tipb = arm.pose.bones.get(side + "_d1_j3") or arm.pose.bones.get(side + "_d1_j2")
+            mids = [A @ b.head for b in arm.pose.bones if b.name.startswith(side + "_d") and b.name.endswith("_j2")
+                    and not b.name.startswith(side + "_d1")]
+            if j1 and tipb and mids:
+                h = A @ j1.head
+                want = sum(mids, Vector()) / len(mids) - h
+                now = (A @ tipb.head) - h
+                q = now.normalized().rotation_difference(want.normalized())
+                ang = q.angle * 0.8
+                R = Matrix.Translation(h) @ Matrix.Rotation(ang, 4, q.axis) @ Matrix.Translation(-h)
+                j1.matrix = A.inverted() @ R @ A @ j1.matrix
+                bpy.context.view_layer.update()
+                log(side, "thumb swung %.0f degrees towards the fingers" % math.degrees(ang))
 
         dg = bpy.context.evaluated_depsgraph_get()
         root0 = bpy.data.objects.get("model_root_0")

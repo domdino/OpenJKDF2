@@ -139,7 +139,7 @@ That breaks down into concrete engine work:
 - [ ] Tune the open looks: Katraasii's fog over the courtyard, the lower Sith doorway glow
 - [ ] Texture God for the textures no pack covers
 - [x] Mara Jade HD model (skinned, with her own hands on every third-person weapon)
-- [ ] Mara's first-person arms (her view models still have the 1998 hands)
+- [x] Mara's first-person arms (gloved hands and sleeves on 14 view models)
 - [ ] Cutscenes upscaled (Dom)
 
 ## Latest

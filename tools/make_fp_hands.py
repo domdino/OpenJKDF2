@@ -43,6 +43,20 @@ if JKE:
     OLD = OLD + ("hand_tex",)
     _named = [a for a in sys.argv[sys.argv.index("--jke") + 1:] if not a.startswith("--")]
     MODELS = _named or JKE_MODELS
+# --mots: Mara's first-person view models in Mysteries of the Sith (bryv_m.3do ...; the bowcaster
+# and carbonite gun use bowv/cbnv) with her own arms (black gloves, jacket sleeves) from
+# hd/models_ja/fp_mots/arms.json (tools/blender/ja_fp_arms.py on her Jedi Outcast model). Her old
+# hands are mjhd*/mjhnd-wrt and the shared hd*; her upper arm is mj-slvbk (Kyle's kyrarm).
+MOTS = "--mots" in sys.argv
+SHOULDER = ("kyrarm",)
+if MOTS:
+    SRC = os.path.join(ROOT, "hd", "models_src_mots", "3do")
+    OUT = os.path.join(ROOT, "hd", "models_ja", "fp_mots")
+    OLD = OLD + ("mjhd", "mjhnd-wrt", "mj-slvbk")
+    SHOULDER = ("kyrarm", "mj-slvbk")
+    _named = [a for a in sys.argv[sys.argv.index("--mots") + 1:] if not a.startswith("--")]
+    MODELS = _named or ["fistv_m", "bryv_m", "strv_m", "rptv_m", "conv_m", "rldv_m", "detv_m", "flsv_m",
+                        "blsv_m", "skrv_m", "sscv_m", "seqv_m", "sabv_m", "bowv", "cbnv"]
 HAND_SCALE = 0.0357
 # Bare hands from the free "PSX First Person Arms" pack (tools/blender/psx_fp_hands.py writes
 # psx_hands.json); --ja-hands keeps Academy Kyle's gloved hands instead.
@@ -205,7 +219,7 @@ def node_named(m, name):
 def main():
     arms = json.load(open(os.path.join(OUT, "arms.json")))
     psx = os.path.join(OUT, "psx_hands.json")
-    if os.path.exists(psx) and "--ja-hands" not in sys.argv:
+    if os.path.exists(psx) and "--ja-hands" not in sys.argv and not MOTS:
         hands = json.load(open(psx))
         make_skin()
         for side in "rl":
@@ -217,7 +231,7 @@ def main():
     for name in MODELS:
         path = os.path.join(SRC, name + ".3do")
         newer = os.path.join(ROOT, "hd", "models_ja", "saber", name + ".3do")  # sabv with the new hilt
-        if os.path.exists(newer) and not JKE:
+        if os.path.exists(newer) and not JKE and not MOTS:
             path = newer
         m97 = None
         if JKE:
@@ -274,7 +288,7 @@ def main():
             nodes = {"hand": ih, "forearm": node_named(m, "k_%sforearm" % side), "shoulder": node_named(m, "k_%sshouldr" % side)}
             ish = nodes["shoulder"]
             show_shoulder = ish is not None and m.nodes[ish].mesh >= 0 and any(
-                m.materials[f["mat"]].lower().startswith("kyrarm") for f in geo[m.nodes[ish].mesh].faces)
+                m.materials[f["mat"]].lower().startswith(SHOULDER) for f in geo[m.nodes[ish].mesh].faces)
             if m97 is not None:   # JKE's upper arm is HAND_TEX: ask the 1997 model whether one shows
                 i97 = node_named(m97, "k_%sshouldr" % side)
                 show_shoulder = ish is not None and i97 is not None and m97.nodes[i97].mesh >= 0 and any(
@@ -346,8 +360,9 @@ def main():
         if m.nodes[0].mesh >= 0:
             raise RuntimeError("%s: root node already has a mesh" % name)
         m.nodes[0].mesh = idx
-        jk3do.save(m, os.path.join(out_dir, name + ".3do"), "%s with Jedi Academy Kyle's arms (tools/make_fp_hands.py%s)" % (
-            name, " --jke, on the JK Enhanced weapon" if JKE else ""))
+        jk3do.save(m, os.path.join(out_dir, name + ".3do"), "%s with %s arms (tools/make_fp_hands.py%s)" % (
+            name, "Mara's" if MOTS else "Jedi Academy Kyle's", " --jke, on the JK Enhanced weapon" if JKE else
+            " --mots" if MOTS else ""))
         jk3do.write_skin(os.path.join(out_dir, name + ".skn"), [(0, idx, weights)])
         print("%-6s %d vertices, %d faces: %s" % (name, len(skin.verts), len(skin.faces), ", ".join(fitted)))
     if JKE:

@@ -1359,7 +1359,8 @@ void Window_SdlUpdate()
             {
                 const char* pMenu = getenv("OPENJKDF2_CAPTURE_MENU");
                 int bMenu = pMenu && pMenu[0] == '1';
-                if (bMenu && jkCutscene_isRendering) jkCutscene_sub_421410();
+                const char* pSkip = getenv("OPENJKDF2_CAPTURE_SKIPCUT"); // =1: skip cutscenes, as Escape would
+                if ((bMenu || (pSkip && pSkip[0] == '1')) && jkCutscene_isRendering) jkCutscene_sub_421410();
                 if (jkCutscene_isRendering || bMenu) Window_DevCaptureTick();
             }
             SDL_GL_SwapWindow(displayWindow);

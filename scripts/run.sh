@@ -33,6 +33,12 @@ if [ "$GAME" = "mots" ]; then
     fi
     export OPENJKMOTS_ROOT="$ROOT/gamedata/mots"
     set -- -motsCompat "$@"
+    # Same remaster extras as Jedi Knight: grading LUTs, HD texture packs (they only replace
+    # textures whose palette-aware signature matches, so Jedi Knight's packs are safe here) and HD cutscenes.
+    [ -e "$ROOT/gamedata/mots/grade" ] || ln -s "$ROOT/grade" "$ROOT/gamedata/mots/grade"
+    [ -d "$ROOT/hd/jkgm" ] && [ ! -e "$ROOT/gamedata/mots/jkgm" ] && ln -s "$ROOT/hd/jkgm" "$ROOT/gamedata/mots/jkgm"
+    mkdir -p "$ROOT/hd/video_mots"
+    [ ! -e "$ROOT/gamedata/mots/hdvideo" ] && ln -s "$ROOT/hd/video_mots" "$ROOT/gamedata/mots/hdvideo"
 else
     if [ ! -f "$ROOT/gamedata/jk1/Resource/JK_.CD" ] && [ ! -f "$ROOT/gamedata/jk1/resource/jk_.cd" ]; then
         echo "No Jedi Knight data in gamedata/jk1 (expected Resource/JK_.CD)."

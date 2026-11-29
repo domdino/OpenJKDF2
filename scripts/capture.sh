@@ -31,6 +31,8 @@
 #      CAPTURE_CMDS (cheats/console commands, ';'-separated, e.g. red5), CAPTURE_WEAPON (10 = saber),
 #      CAPTURE_SEQ=1 (save every timed frame and make NAME.mp4; use r_fpslimit=60 for real-time speed),
 #      CAPTURE_SIZE=WxH (window size in points, e.g. 1728x1117 = MacBook Retina; still off-screen)
+#      CAPTURE_GAME=mots (Mysteries of the Sith instead of Jedi Knight; CAPTURE_MAP defaults to s1l1_rebelbase.jkl),
+#      CAPTURE_SKIPCUT=1 (skip cutscenes as Escape would; on by default for MotS, whose levels open with one),
 #      CAPTURE_ORIGINAL=1 (the 1997 game, for the left side of side-by-sides: original models, original
 #      textures, remaster 0, no filtering, whatever settings are passed)
 # Output: logs/captures/NAME.png and NAME.log; the stats line is printed.
@@ -49,12 +51,21 @@ BIN="$ROOT/OpenJKDF2.app/Contents/MacOS/openjkdf2-64"
 [ "${CAPTURE_BIN:-}" = "metal" ] && BIN="$ROOT/OpenJKDF2-Metal.app/Contents/MacOS/openjkdf2-64"
 GAME="$ROOT/gamedata/jk1"
 CAPROOT="$ROOT/gamedata/capture"
+# CAPTURE_GAME=mots: Mysteries of the Sith (data in gamedata/mots, its own capture profile).
+MOTS=0
+EXE=JK.EXE
+if [ "${CAPTURE_GAME:-}" = "mots" ]; then
+    MOTS=1
+    EXE=JKM.EXE
+    GAME="$ROOT/gamedata/mots"
+    CAPROOT="$ROOT/gamedata/capture_mots"
+fi
 OUT_DIR="$ROOT/logs/captures"
 mkdir -p "$OUT_DIR" "$CAPROOT/player"
 
 # Captures run from their own data root so they never touch your real player
 # profiles, saves or settings: links to the game data, plus its own player folder.
-for item in JK.EXE Episode Resource MUSIC; do
+for item in $EXE Episode Resource MUSIC; do
     [ -e "$CAPROOT/$item" ] || ln -s "$GAME/$item" "$CAPROOT/$item"
 done
 [ -e "$CAPROOT/grade" ] || ln -s "$ROOT/grade" "$CAPROOT/grade"
@@ -83,7 +94,7 @@ fi
 # Default camera for level 1: the spawn room, facing the green sign (same room as
 # the north star frame). Other maps start wherever the level puts the player.
 WARP="${CAPTURE_WARP:-}"
-if [ -z "$WARP" ] && [ "${CAPTURE_MAP:-01narshadda.jkl}" = "01narshadda.jkl" ]; then
+if [ -z "$WARP" ] && [ "$MOTS" = "0" ] && [ "${CAPTURE_MAP:-01narshadda.jkl}" = "01narshadda.jkl" ]; then
     WARP="-10.4434 -5.4551 -1.1299 0 -59.98 0"
 fi
 
@@ -94,6 +105,7 @@ if [ "${CAPTURE_SAVE:-}" = "@roundtrip" ]; then SAVE_ARG="@roundtrip"
 elif [ -n "${CAPTURE_SAVE:-}" ]; then for d in "$CAPROOT"/player/*/; do cp "$CAPTURE_SAVE" "$d"; done; SAVE_ARG="$(basename "$CAPTURE_SAVE")"; fi
 # CAPTURE_MENU=1 launches to the menus instead of straight into a level.
 LAUNCH_ARGS="-autostart -sp -episode JK1 -map ${CAPTURE_MAP:-01narshadda.jkl}"
+[ "$MOTS" = "1" ] && LAUNCH_ARGS="-motsCompat -autostart -sp -episode JKM -map ${CAPTURE_MAP:-s1l1_rebelbase.jkl}"
 [ "${CAPTURE_MENU:-}" = "1" ] && LAUNCH_ARGS=""
 BASELINE="hidpi=1 fullscreen=0 r_enableVsync=0 r_fpslimit=0 r_enableBloom=0 r_enableSSAO=0 r_ssaaMultiple=1 r_enableTextureFilter=0 r_enableGrade=0 r_perPixelLighting=0 r_glowLights=0 r_reflections=0 r_wetness=0.6 r_specular=1 r_reflectionStrength=1 r_haze=0 r_hazeDensity=0.08 r_hazeStrength=1 r_lightShafts=0 r_shaftStrength=1 r_anisotropy=8 r_reflectionRoughness=0.5"
 
@@ -105,6 +117,7 @@ ALSOFT_DRIVERS=null \
 SDL_AUDIO_DRIVER=dummy \
 SDL_MAC_BACKGROUND_APP=1 \
 OPENJKDF2_ROOT="$CAPROOT" \
+OPENJKMOTS_ROOT="$CAPROOT" \
 OPENJKDF2_CAPTURE="$OUT_DIR/$NAME.png" \
 OPENJKDF2_CAPTURE_CVARS="$BASELINE $* $ORIG_CVARS" \
 OPENJKDF2_CAPTURE_WARP="$WARP" \
@@ -121,6 +134,7 @@ OPENJKDF2_CAPTURE_WEAPON="${CAPTURE_WEAPON:-}" \
 OPENJKDF2_CAPTURE_SEQ="${CAPTURE_SEQ:-}" \
 OPENJKDF2_CAPTURE_SIZE="${CAPTURE_SIZE:-}" \
 OPENJKDF2_CAPTURE_MENU="${CAPTURE_MENU:-}" \
+OPENJKDF2_CAPTURE_SKIPCUT="${CAPTURE_SKIPCUT:-$MOTS}" \
 OPENJKDF2_CAPTURE_AIMZOOM="${CAPTURE_AIMZOOM:-}" \
 OPENJKDF2_CAPTURE_TURN="${CAPTURE_TURN:-}" \
 OPENJKDF2_CAPTURE_SAVE="$SAVE_ARG" \

@@ -26,7 +26,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 def gobs(game):
     out = []
     for sub in ("Resource", "Episode"):
-        out += sorted(glob.glob(os.path.join(game, sub, "*.gob")) + glob.glob(os.path.join(game, sub, "*.GOB")))
+        # .goo: Mysteries of the Sith's archives (same format)
+        out += sorted(f for ext in ("gob", "GOB", "goo", "GOO") for f in glob.glob(os.path.join(game, sub, "*." + ext)))
     return out
 
 

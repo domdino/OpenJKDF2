@@ -42,7 +42,7 @@ That breaks down into concrete engine work:
 | 3 | HD textures with material maps, true-colour replacement loader | In progress |
 | 4 | Models: Blender import/export for .3DO and .KEY, new Kyle and stormtroopers | In progress |
 | 5 | Cutscenes: upscaled and graded, played from modern video files | In progress |
-| 6 | Mysteries of the Sith: the same treatment for the expansion | Not started |
+| 6 | Mysteries of the Sith: the same treatment for the expansion | Started: runs, support checked |
 
 ### Stage 2 checklist
 

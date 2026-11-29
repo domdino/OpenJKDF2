@@ -37,15 +37,18 @@ def main():
 
     # Samples: every corner of every lit surface, nudged off the surface (lights in front of a
     # surface light it; JED measured at the corner itself, the nudge only avoids ties).
-    pts, target = [], []
+    pts, target, rgb = [], [], []
     for s in d["surfaces"]:
         if s["sky"] or not s["intensities"]:
             continue
         n = np.array(s["normal"])
-        for v, i in zip(s["v"], s["intensities"]):
+        cols = s.get("rgb") or [[i, i, i] for i in s["intensities"]]
+        for v, i, c in zip(s["v"], s["intensities"], cols):
             pts.append(V[v] + n * 0.005)
             target.append(min(i, 2.0))
-    pts, target = np.array(pts), np.array(target)
+            rgb.append([min(x, 2.0) for x in c])
+    pts, target, rgb = np.array(pts), np.array(target), np.array(rgb)
+    coloured = any("rgb" in s for s in d["surfaces"])
 
     # Candidates inside sectors.
     cands = []
@@ -120,16 +123,29 @@ def main():
         if len(sel) > 20 and last - rmse < base_rmse * 0.0004:
             break
         last = rmse
+    # Mysteries of the Sith's coloured light: same lights, each channel solved on its own.
+    wc = None
+    if coloured:
+        wc = np.stack([nnls(Xsel, rgb[:, ch])[0] for ch in range(3)], axis=1)
     # Drop lights the final fit zeroed.
     lights = []
-    for k, wk in zip(sel, w[1:]):
+    for j, (k, wk) in enumerate(zip(sel, w[1:])):
         if wk > 1e-3:
             ci, r = meta[k]
-            lights.append({"pos": cands[ci].tolist(), "intensity": float(wk), "range": r})
+            L = {"pos": cands[ci].tolist(), "intensity": float(wk), "range": r}
+            if wc is not None:
+                L["rgb"] = [float(x) for x in wc[j + 1]]
+            lights.append(L)
+    if wc is not None:
+        tint = np.array([L["rgb"] for L in lights])
+        sat = (tint.max(1) - tint.min(1)) / (tint.max(1) + 1e-6)
+        print("colour: %d lights, %d clearly tinted; floor rgb %.3f %.3f %.3f" % (
+            len(lights), int((sat > 0.3).sum()), *wc[0]))
     r2 = 1.0 - np.mean(resid ** 2) / np.mean((target - target.mean()) ** 2)
     print("fit: %d lights, floor %.3f, rmse %.4f (target spread %.4f), R^2 %.3f" % (
         len(lights), w[0], last, base_rmse, r2))
-    json.dump({"lights": lights, "floor": float(w[0]), "rmse": last, "r2": float(r2)},
+    json.dump({"lights": lights, "floor": float(w[0]), "rmse": last, "r2": float(r2),
+               **({"floorRgb": [float(x) for x in wc[0]]} if wc is not None else {})},
               open(os.path.join(folder, "lights.json"), "w"), indent=1)
 
 

@@ -62,7 +62,7 @@ def surface_frame(jkl, si):
 
 
 def sources(level):
-    idx = jx.gob_index()
+    idx = jx.level_index(level)
     text = jx.read(idx, "jkl/%s.jkl" % level).decode("latin1")
     jkl = jx.parse_jkl(text)
     V = np.array(jkl["verts"])

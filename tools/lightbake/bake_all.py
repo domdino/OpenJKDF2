@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Bake light maps for many levels in one go (light bake, step 5).
 
-    python3 tools/lightbake/bake_all.py [LEVEL ...] [--skip-done] [--rebake LEVEL,...] [--probes-only] [--volume-only]
+    python3 tools/lightbake/bake_all.py [LEVEL ...] [--game mots] [--skip-done] [--rebake LEVEL,...] [--probes-only] [--volume-only]
 
 For each level (default: every level in JK1.GOB): export it (tools/lightbake/jkl_export.py,
 --density auto), recover the designer lights (fit_lights.py --occlusion), bake in Blender
@@ -35,6 +35,11 @@ SKIES = [
     (("04sky01", "10sky2", "14sky"), "0.55,0.65,0.85"),       # day, broken cloud
     (("06sky01", "06sky02", "09skyb"), "0.60,0.72,1.00"),     # day, clear
     (("12sky3",), "0.35,0.25,0.25"),                          # sunset
+    # Mysteries of the Sith
+    (("00stars2", "00stars2a"), "0.05,0.04,0.035"),           # space, as 00starry
+    (("06sky03",), "0.55,0.65,0.85"),                         # day, broken cloud (rebel base, palace)
+    (("04sky03",), "0.33,0.37,0.33"),                         # grey-green overcast (stronghold)
+    (("4309sky01",), "0.45,0.32,0.18"),                       # amber dusk (Kaerobani base)
 ]
 DEFAULT_SKY = "0.02,0.025,0.035"
 # Sun (or moon) per preset: azimuth, elevation and colour from src/Engine/sithSky.c, so the baked
@@ -88,7 +93,7 @@ def blender(script, *args):
 
 
 def main():
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    args = [a for a in sys.argv[1:] if not a.startswith("--") and a != "mots"]
     rebake = set(sys.argv[sys.argv.index("--rebake") + 1].split(",")) if "--rebake" in sys.argv else set()
     rb_arg = sys.argv[sys.argv.index("--rebake") + 1] if "--rebake" in sys.argv else None
     args = [a for a in args if a not in rebake and a != rb_arg]
@@ -96,8 +101,15 @@ def main():
     if not args and (not rebake or "--skip-done" in sys.argv or "--probes-only" in sys.argv or "--volume-only" in sys.argv):
         sys.path.insert(0, os.path.dirname(HERE))
         import mat_extract as mx
-        args = sorted(os.path.basename(n)[:-4] for n, _, _ in mx.gob_entries(
-            os.path.join(ROOT, "gamedata", "jk1", "Episode", "JK1.GOB")) if n.endswith(".jkl"))
+        # --game mots: Mysteries of the Sith's single-player levels (JKM.GOO; not the
+        # multiplayer or saber-training maps).
+        if "--game" in sys.argv and sys.argv[sys.argv.index("--game") + 1] == "mots":
+            args = sorted(os.path.basename(n)[:-4] for n, _, _ in mx.gob_entries(
+                os.path.join(ROOT, "gamedata", "mots", "Episode", "JKM.GOO")) if n.endswith(".jkl")
+                and os.path.basename(n).lower().startswith("s") and "static" not in n.lower())
+        else:
+            args = sorted(os.path.basename(n)[:-4] for n, _, _ in mx.gob_entries(
+                os.path.join(ROOT, "gamedata", "jk1", "Episode", "JK1.GOB")) if n.endswith(".jkl"))
     for level in list(rebake) + args:
         folder = os.path.join("hd", "lightbake", level)
         if "--volume-only" in sys.argv:

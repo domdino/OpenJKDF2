@@ -400,6 +400,11 @@ def add_lights(lights):
     for i, L in enumerate(lights):
         ld = bpy.data.lights.new("jed%d" % i, "POINT")
         ld.energy = L["intensity"] * L["range"] ** 2
+        if L.get("rgb"):   # Mysteries of the Sith: coloured lights (fit_lights.py solves each channel)
+            m = max(L["rgb"])
+            if m > 1e-6:
+                ld.color = [c / m for c in L["rgb"]]
+                ld.energy = m * L["range"] ** 2
         ld.shadow_soft_size = arg("--soft", 0.01, float)
         o = bpy.data.objects.new("jed%d" % i, ld)
         o.location = L["pos"]

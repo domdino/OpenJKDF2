@@ -33,6 +33,9 @@ import mat_extract as mx  # noqa: E402
 GAME = os.path.join(ROOT, "gamedata", "jk1")
 GOBS = [os.path.join(GAME, "Resource", "Res2.gob"), os.path.join(GAME, "Resource", "Res1hi.gob"),
         os.path.join(GAME, "Episode", "JK1.GOB")]
+# Mysteries of the Sith (--game mots, or found automatically when the level isn't Jedi Knight's).
+MOTS = os.path.join(ROOT, "gamedata", "mots")
+MOTS_GOBS = [os.path.join(MOTS, "Resource", "JKMRES.GOO"), os.path.join(MOTS, "Episode", "JKM.GOO")]
 SURF_HORIZON_SKY, SURF_CEILING_SKY = 0x200, 0x400
 PAD = 2
 ATLAS_W = 4096
@@ -41,12 +44,20 @@ MAX_RECT = 1000.0
 AUTO_DENSITIES = (48.0, 40.0, 32.0, 24.0, 16.0, 12.0, 8.0, 6.0, 4.0)
 
 
-def gob_index():
+def gob_index(gobs=None):
     idx = {}
-    for g in GOBS:
+    for g in (gobs or GOBS):
         if os.path.exists(g):
             for name, off, ln in mx.gob_entries(g):
                 idx[name] = (g, off, ln)
+    return idx
+
+
+def level_index(level):
+    """The archive index that holds jkl/<level>.jkl: Jedi Knight's, else Mysteries of the Sith's."""
+    idx = gob_index()
+    if read(idx, "jkl/%s.jkl" % level) is None:
+        idx = gob_index(MOTS_GOBS)
     return idx
 
 
@@ -93,10 +104,19 @@ def parse_jkl(text):
     for s in rows(i, int(lines[i].split()[2])):
         n = int(s[9])
         vs = [tuple(int(x) for x in t.split(",")) for t in s[10:10 + n]]
-        surfs.append({"mat": int(s[1]), "flags": int(s[2], 16), "faceflags": int(s[3], 16),
-                      "geo": int(s[4]), "light": int(s[5]), "tex": int(s[6]), "adjoin": int(s[7]),
-                      "extralight": float(s[8]), "v": [v for v, _ in vs], "tv": [t for _, t in vs],
-                      "intensities": [float(x) for x in s[10 + n:10 + 2 * n]]})
+        vals = [float(x) for x in s[10 + n:]]
+        surf = {"mat": int(s[1]), "flags": int(s[2], 16), "faceflags": int(s[3], 16),
+                "geo": int(s[4]), "light": int(s[5]), "tex": int(s[6]), "adjoin": int(s[7]),
+                "extralight": float(s[8]), "v": [v for v, _ in vs], "tv": [t for _, t in vs],
+                "intensities": vals[:n]}
+        if len(vals) >= 4 * n:
+            # Mysteries of the Sith: four values per corner, a grey intensity then red, green, blue
+            # (src/World/sithSurface.c). The renderer lights coloured surfaces with the red, green
+            # and blue alone (sithRender.c), so their mean is the brightness the bake matches and
+            # the colour tints the recovered lights.
+            surf["rgb"] = [vals[4 * k + 1:4 * k + 4] for k in range(n)]
+            surf["intensities"] = [sum(c) / 3.0 for c in surf["rgb"]]
+        surfs.append(surf)
     out["surfaces"] = surfs
     # Sectors: centre, corner vertices, surface range, ambient light.
     sectors, cur = [], None
@@ -126,6 +146,22 @@ def parse_jkl(text):
         elif key.startswith("SECTION"):
             break
     out["sectors"] = sectors
+    # Mysteries of the Sith: the original draws a corner's colour plus the surface's extra light,
+    # but never below its sector's ambient light (rdCache.c clamps to it), and there the ambient is
+    # often the larger. The lights are fitted to the corner light alone (a flat floor can't be
+    # baked as lights); the sidecar then floors each surface's baked light at its sector's ambient,
+    # as the original does (tools/blender/lightmap_sidecar.py).
+    for sec in sectors:
+        if "surfaces" not in sec:
+            continue
+        first, count = sec["surfaces"]
+        for si in range(first, min(first + count, len(surfs))):
+            srf = surfs[si]
+            if "rgb" not in srf:
+                continue
+            srf["ambient"] = sec["ambient"]
+            srf["rgb"] = [[min(c + srf["extralight"], 1.0) for c in col] for col in srf["rgb"]]
+            srf["intensities"] = [sum(c) / 3.0 for c in srf["rgb"]]
     return out
 
 
@@ -165,7 +201,11 @@ def main():
     os.makedirs(os.path.join(out, "tex"), exist_ok=True)
     os.makedirs(os.path.join(out, "glow"), exist_ok=True)
     idx = gob_index()
-    jkl = parse_jkl(read(idx, "jkl/%s.jkl" % level).decode("latin1"))
+    raw = None if "--game" in sys.argv and sys.argv[sys.argv.index("--game") + 1] == "mots" else read(idx, "jkl/%s.jkl" % level)
+    if raw is None:   # not a Jedi Knight level: Mysteries of the Sith's archives
+        idx = gob_index(MOTS_GOBS)
+        raw = read(idx, "jkl/%s.jkl" % level)
+    jkl = parse_jkl(raw.decode("latin1"))
     cmp = read(idx, "misc/cmp/" + jkl["colormap"])
     pal = mx.cmp_palette(cmp)
     glow = glow_indices(cmp)
@@ -216,7 +256,7 @@ def main():
             sky = bool(s["flags"] & (SURF_HORIZON_SKY | SURF_CEILING_SKY))
             rec = {"index": si, "mat": info["file"], "flags": s["flags"], "faceflags": s["faceflags"],
                    "alpha": info["alpha"], "geo": s["geo"], "light": s["light"],
-                   "extralight": s["extralight"], "v": s["v"], "uv": uv, "intensities": s["intensities"],
+                   "extralight": s["extralight"], "v": s["v"], "uv": uv, "intensities": s["intensities"], **({"rgb": s["rgb"], "ambient": s.get("ambient", 0.0)} if "rgb" in s else {}),
                    "normal": n.tolist(), "sky": sky}
             if not sky:
                 pu, pv = (P - P[0]) @ u, (P - P[0]) @ v

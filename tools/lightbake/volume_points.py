@@ -85,7 +85,7 @@ def main():
     level = sys.argv[1].replace(".jkl", "")
     fine = float(sys.argv[sys.argv.index("--fine") + 1]) if "--fine" in sys.argv else 0.25
     coarse = float(sys.argv[sys.argv.index("--coarse") + 1]) if "--coarse" in sys.argv else 1.0
-    idx = jx.gob_index()
+    idx = jx.level_index(level)
     jkl = jx.parse_jkl(jx.read(idx, "jkl/%s.jkl" % level).decode("latin1"))
     planes = sector_planes(jkl)
     while True:

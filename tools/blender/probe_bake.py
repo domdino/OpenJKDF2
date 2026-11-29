@@ -243,6 +243,13 @@ def main():
     out_dir = os.path.join(ROOT, "hd", "jkgm", "lightmaps")
     os.makedirs(out_dir, exist_ok=True)
     out = os.path.join(out_dir, level + ".jklp")
+    # Mysteries of the Sith: never below the sector's ambient light, as the original lights
+    # models and surfaces there (the same floor as the light map, lightmap_sidecar.py).
+    if any("ambient" in srf for srf in d["surfaces"]):
+        for k, (p, sec, layer) in enumerate(probes):
+            if 0 <= sec < len(d["sectors"]):
+                np.maximum(cube[k], d["sectors"][sec]["ambient"], out=cube[k])
+        log("probes floored at their sector's ambient light")
     with open(out, "wb") as f:
         f.write(b"JKLP")
         f.write(struct.pack("<3If", 2, len(d["verts"]), len(probes), spacing))

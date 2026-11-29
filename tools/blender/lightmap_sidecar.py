@@ -45,7 +45,20 @@ def main():
         raise RuntimeError("lightmap.exr is %dx%d, level.json says %dx%d" % (img.size[0], img.size[1], W, H))
     px = np.empty(W * H * 4, dtype=np.float32)
     img.pixels.foreach_get(px)
-    rgb = np.clip(px.reshape(H, W, 4)[:, :, :3], 0.0, 60000.0).astype(np.float16)
+    rgb = np.clip(px.reshape(H, W, 4)[:, :, :3], 0.0, 60000.0)
+    # Mysteries of the Sith: never below the sector's ambient light, as the original draws it
+    # (jkl_export.py stores it per surface for those levels only).
+    floored = 0
+    for s in d["surfaces"]:
+        amb = s.get("ambient", 0.0)
+        lm = s.get("lm")
+        if amb > 0 and lm:
+            r = rgb[lm["y"]:lm["y"] + lm["h"], lm["x"]:lm["x"] + lm["w"]]
+            np.maximum(r, amb, out=r)
+            floored += 1
+    if floored:
+        print("SIDECAR: %d surfaces floored at their sector's ambient light" % floored)
+    rgb = rgb.astype(np.float16)
 
     n = max(s["index"] for s in d["surfaces"]) + 1
     rec = np.zeros((n, 12), dtype=np.float32)
@@ -69,7 +82,12 @@ def main():
     out = os.path.join(out_dir, level + ".jklm")
     with open(out, "wb") as f:
         f.write(b"JKLM")
-        f.write(struct.pack("<5I2f", 1, len(d["verts"]), n, W, H, fill, 1.0))
+        # Gain: Mysteries of the Sith's bakes show at 1.5 (the remaster's darker HD textures and
+        # grade want more light than the 1998 levels' ambient-heavy look; 1.5 matches the
+        # original's overall brightness at the first level). bakeGain in atmos/<level>.json
+        # multiplies on top.
+        gain = float(argv[argv.index("--gain") + 1]) if "--gain" in argv else (1.5 if floored else 1.0)
+        f.write(struct.pack("<5I2f", 1, len(d["verts"]), n, W, H, fill, gain))
         f.write(rec.tobytes())
         f.write(rgb.tobytes())
     print("SIDECAR: %s, %d of %d surfaces baked, atlas %dx%d, fill %.2f, light max %.2f mean %.3f, %.0f MB" % (

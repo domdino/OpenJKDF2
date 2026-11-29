@@ -1461,7 +1461,16 @@ void Window_SdlUpdateModal()
 // so capture runs pass their display settings here instead, after the profile exists.
 // OPENJKDF2_CAPTURE_CVARS="r_enableBloom=1 r_ssaaMultiple=2 hidpi=1 ..." (later wins).
 // "hidpi" and "fullscreen" are window flags; everything else is a regular cvar.
+static void Window_DevCaptureApplyCvars(int bCvarsOnly);
 void Window_DevCaptureApplySettings(void)
+{
+    Window_DevCaptureApplyCvars(0);
+}
+
+// bCvarsOnly: the settings again, without the window flags. Mysteries of the Sith reads the
+// fresh profile's saved settings when the level loads, after the first pass, so they're
+// applied once more once the level is up.
+static void Window_DevCaptureApplyCvars(int bCvarsOnly)
 {
     if (!getenv("OPENJKDF2_CAPTURE")) return;
 
@@ -1479,6 +1488,8 @@ void Window_DevCaptureApplySettings(void)
         *pEq = 0;
         const char* pVal = pEq + 1;
         int ok = 1;
+        if (bCvarsOnly && (!strcmp(pTok, "hidpi") || !strcmp(pTok, "fullscreen")))
+            continue;
         if (!strcmp(pTok, "hidpi"))
             Window_SetHiDpi(atoi(pVal));
         else if (!strcmp(pTok, "fullscreen"))
@@ -1531,6 +1542,7 @@ static void Window_DevCaptureTick(void)
             if (pWarp && pWarp[0] && !sithCommand_Warp(NULL, pWarp))
                 printf("CAPTURE: warp failed for '%s'\n", pWarp);
         }
+        if (Main_bMotsCompat) Window_DevCaptureApplyCvars(1);
         // OPENJKDF2_CAPTURE_CMDS="red5;jediwannabe": cheat/console commands once the level is up.
         // OPENJKDF2_CAPTURE_WEAPON=10: then switch to that weapon (10 = lightsaber).
         const char* pCmds = getenv("OPENJKDF2_CAPTURE_CMDS");

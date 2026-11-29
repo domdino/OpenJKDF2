@@ -1835,8 +1835,10 @@ static float std3D_jitter[2] = {0.0f, 0.0f};   // this frame's, in render pixels
 static int std3D_TemporalWanted(void)
 {
     if (!std3D_UpscalerWanted() || !std3D_MfxTemporalAvailable()) return 0;
-    if (jkPlayer_upscaler == 3) return 1;
-    return jkPlayer_upscaler == 1 && (double)Window_xSize * Window_ySize <= 12.0e6;
+    // Only on request (r_upscaler 3): MetalFX's temporal scaler runs part of its network on the
+    // Neural Engine and crashed inside Apple's code in a play session (an ANE encode with a nil
+    // array entry, 2026-11-28), so automatic (1) now always picks the spatial scaler.
+    return jkPlayer_upscaler == 3;
 }
 static int std3D_TemporalActive(void)
 {

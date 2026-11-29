@@ -152,7 +152,7 @@ void run()
     float3 c = tex.sample(texS, f_uv).rgb;
     float l = dot(c, float3(0.2126, 0.7152, 0.0722));
     float3 tint = mix(float3(0.35, 0.55, 1.0) * l * 1.6, c, 0.25);
-    fragColor = float4(tint * param1 * 2.0, 1.0);    
+    fragColor = float4(tint * param1 * 0.5, 1.0);    
 }
 
 };

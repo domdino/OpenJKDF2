@@ -39,6 +39,15 @@ def gob_entries(path):
             yield name, offset, length
 
 
+def game_gobs(game):
+    """The archives in load order (later ones override): Jedi Knight's, or Mysteries of the
+    Sith's .goo files when the folder holds that game."""
+    if os.path.exists(os.path.join(game, "Resource", "JKMRES.GOO")):
+        return [os.path.join(game, "Resource", "JKMRES.GOO"), os.path.join(game, "Episode", "JKM.GOO")]
+    return [os.path.join(game, "Resource", "Res2.gob"), os.path.join(game, "Resource", "Res1hi.gob"),
+            os.path.join(game, "Episode", "JK1.GOB")]
+
+
 def gob_read(path, offset, length):
     with open(path, "rb") as f:
         f.seek(offset)
@@ -142,9 +151,7 @@ def main():
     ap.add_argument("--cmp", default="dflt.cmp", help="colormap for 8-bit palettes (misc/cmp/<name>)")
     args = ap.parse_args()
 
-    gobs = [os.path.join(args.game, "Resource", "Res2.gob"),
-            os.path.join(args.game, "Resource", "Res1hi.gob"),
-            os.path.join(args.game, "Episode", "JK1.GOB")]
+    gobs = game_gobs(args.game)
 
     mats, cmps = {}, {}
     for gob in gobs:

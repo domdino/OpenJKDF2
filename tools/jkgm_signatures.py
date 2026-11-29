@@ -79,8 +79,7 @@ def main():
     args = ap.parse_args()
 
     mats, cmps = {}, {}
-    for gob in ("Resource/Res2.gob", "Resource/Res1hi.gob", "Episode/JK1.GOB"):
-        path = os.path.join(args.game, gob)
+    for path in mx.game_gobs(args.game):   # Jedi Knight's, or Mysteries of the Sith's
         for name, off, ln in mx.gob_entries(path):
             base = os.path.basename(name)
             if name.endswith(".mat"):

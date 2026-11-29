@@ -49,6 +49,8 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 #define RD_TRI_FLAG_SABER_RGB 0x40000
 #define RD_TRI_FLAG_SABER_BLADE 0x80000 // Added (remaster): procedural lightsaber blade (rdCache)
 #define RD_TRI_FLAG_SKY 0x100000        // Added (remaster): volumetric sky surface (rdCache)
+#define RD_TRI_FLAG_PLAINSKY 0x400000   // Added (remaster): ordinary sky surface (rdCache): u_sky 2
+#define STD3D_SKY_MODE(f) (((f) & RD_TRI_FLAG_SKY) ? 1 : (((f) & RD_TRI_FLAG_PLAINSKY) ? 2 : 0))
 #define RD_TRI_FLAG_MODEL 0x200000      // Added (remaster): face of a 3D model (cinematic light)
 
 typedef struct std3DSimpleTexStage
@@ -4558,7 +4560,7 @@ void std3D_DrawRenderList()
     );
     // Added (remaster): procedural saber blades, and time for their plasma
     gfx_Uniform1i(uniform_saberBlade, (last_flags & RD_TRI_FLAG_SABER_BLADE) ? 1 : 0);
-    gfx_Uniform1i(uniform_sky, (last_flags & RD_TRI_FLAG_SKY) ? 1 : 0); // Added (remaster)
+    gfx_Uniform1i(uniform_sky, STD3D_SKY_MODE(last_flags)); // Added (remaster)
     gfx_Uniform1i(uniform_model, (last_flags & RD_TRI_FLAG_MODEL) ? 1 : 0);
     gfx_Uniform4f(uniform_cine, jkPlayer_cineFill, jkPlayer_cineKey, jkPlayer_cineRim, jkPlayer_bCinematicLight ? 1.0f : 0.0f);
     gfx_Uniform1f(uniform_saberStrength, jkPlayer_saberGlowStrength);
@@ -4640,8 +4642,8 @@ void std3D_DrawRenderList()
 
             if (changed_flags & RD_TRI_FLAG_SABER_BLADE) // Added (remaster)
                 gfx_Uniform1i(uniform_saberBlade, (tris[j].flags & RD_TRI_FLAG_SABER_BLADE) ? 1 : 0);
-            if (changed_flags & RD_TRI_FLAG_SKY) // Added (remaster)
-                gfx_Uniform1i(uniform_sky, (tris[j].flags & RD_TRI_FLAG_SKY) ? 1 : 0);
+            if (changed_flags & (RD_TRI_FLAG_SKY | RD_TRI_FLAG_PLAINSKY)) // Added (remaster)
+                gfx_Uniform1i(uniform_sky, STD3D_SKY_MODE(tris[j].flags));
             if (changed_flags & RD_TRI_FLAG_MODEL) // Added (remaster)
                 gfx_Uniform1i(uniform_model, (tris[j].flags & RD_TRI_FLAG_MODEL) ? 1 : 0);
 

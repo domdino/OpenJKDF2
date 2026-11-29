@@ -116,6 +116,9 @@ void main(void)
     float maxDist = u_fog.z;
     // Distance along the view ray to the surface (camera-space depth is y).
     float depth = (d.a > 0.5 && d.z > 0.0 && d.z < 500.0) ? d.z : maxDist;
+    // An ordinary sky (a starfield) is the sky marker minus its distance: air only up to the sky.
+    bool plainSky = d.a > 0.5 && d.z < -1000.5;
+    if (plainSky) depth = min(-d.z - 1000.0, maxDist);
     vec2 c = vec2(f_uv.x * u_screen.x, (1.0 - f_uv.y) * u_screen.y);
     vec3 dirC = vec3((c.x - u_proj.x) / u_proj.z, 1.0, (u_proj.y - c.y) / u_proj.z);  // depth 1
     float far = min(depth, maxDist);
@@ -155,5 +158,9 @@ void main(void)
         scat += T * airLight(endW) * (1.0 - tr);
         T *= tr;
     }
+    // Over an ordinary sky only a third of it: at the default density 30 units of air is ~95%
+    // opaque, which hid MotS's starfields completely (open space, it was black). A light veil of
+    // the room's air stays; the stars show through.
+    if (plainSky) { scat *= 0.35; T = 1.0 - (1.0 - T) * 0.35; }
     fragColor = vec4(scat * u_fog.y * u_screenTint, T);
 }

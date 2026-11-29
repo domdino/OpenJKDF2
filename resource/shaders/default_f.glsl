@@ -267,7 +267,7 @@ void saberBladeMain()
 // becomes a fill, a key comes from the upper side of the shot, a rim outlines the silhouette.
 uniform int u_model;
 uniform vec4 u_cine;           // fill, key, rim, enabled
-uniform int u_sky;
+uniform int u_sky;             // 1 = volumetric sky, 2 = ordinary sky (drawn as usual, marked as sky below)
 uniform sampler2D u_skyPano;
 uniform vec3 u_skyWX;          // world axes in camera space
 uniform vec3 u_skyWY;
@@ -602,7 +602,7 @@ vec2 waterSlope(vec2 p, float t, float pix)
 void main(void)
 {
     if (saberBlade != 0) { saberBladeMain(); return; } // Added (remaster)
-    if (u_sky != 0) { skyMain(); return; } // Added (remaster)
+    if (u_sky == 1) { skyMain(); return; } // Added (remaster)
     float originalZ = gl_FragCoord.z / gl_FragCoord.w;
     vec3 adjusted_coords = vec3(f_coord.x/iResolution.x, f_coord.y/iResolution.y, originalZ);
     vec3 adjusted_coords_norms = vec3(gl_FragCoord.x/iResolution.x, gl_FragCoord.y/iResolution.y, 1.0/gl_FragCoord.z);
@@ -1120,6 +1120,13 @@ if (u_fixtureBloom > 0.0 && f_lmSurf > 0.5 && orig_alpha > 0.99 && blend_mode !=
             bool bReflects = tex_mode != TEX_MODE_TEST;
             fragColorSSR = vec4(ssr_octEncode(n), bReflects ? ppl_P.y : -ppl_P.y, 1.0);
             fragColorMat = vec4(mat_rough, mat_metal, 0.0, 1.0);
+        }
+        // An ordinary sky (a starfield): the sky marker with its distance past -1000, so fog only
+        // fills the air up to it and haze leaves it clear. It doesn't reflect.
+        if (u_sky == 2)
+        {
+            fragColorSSR = vec4(0.0, 0.0, -1000.0 - abs(ppl_P.y), 1.0);
+            fragColorMat = vec4(0.0);
         }
     }
 fragColorEmiss = finalEmiss;

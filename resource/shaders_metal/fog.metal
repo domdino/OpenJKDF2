@@ -133,7 +133,8 @@ void run()
 #undef gfx_yflip
 #undef gfx_targetH
 #undef GFX_DFDY
-vertex V2F vmain(VIn in [[stage_in]], constant U& u [[buffer(1)]])
+vertex V2F vmain(VIn in [[stage_in]],
+                 constant U& u [[buffer(1)]])
 {
     VCtx c;
     c.gfxU = &u;
@@ -283,6 +284,9 @@ void run()
     float maxDist = u_fog.z;
     
     float depth = (d.a > 0.5 && d.z > 0.0 && d.z < 500.0) ? d.z : maxDist;
+    
+    bool plainSky = d.a > 0.5 && d.z < -1000.5;
+    if (plainSky) depth = min(-d.z - 1000.0, maxDist);
     float2 c = float2(f_uv.x * u_screen.x, (1.0 - f_uv.y) * u_screen.y);
     float3 dirC = float3((c.x - u_proj.x) / u_proj.z, 1.0, (u_proj.y - c.y) / u_proj.z);  
     float far = min(depth, maxDist);
@@ -322,6 +326,10 @@ void run()
         scat += T * airLight(endW) * (1.0 - tr);
         T *= tr;
     }
+    
+    
+    
+    if (plainSky) { scat *= 0.35; T = 1.0 - (1.0 - T) * 0.35; }
     fragColor = float4(scat * u_fog.y * u_screenTint, T);
 }
 

@@ -1015,7 +1015,7 @@ float2 waterSlope(float2 p, float t, float pix)
 void run()
 {
     if (saberBlade != 0) { saberBladeMain(); return; } 
-    if (u_sky != 0) { skyMain(); return; } 
+    if (u_sky == 1) { skyMain(); return; } 
     float originalZ = gl_FragCoord.z / gl_FragCoord.w;
     float3 adjusted_coords = float3(f_coord.x/iResolution.x, f_coord.y/iResolution.y, originalZ);
     float3 adjusted_coords_norms = float3(gl_FragCoord.x/iResolution.x, gl_FragCoord.y/iResolution.y, 1.0/gl_FragCoord.z);
@@ -1533,6 +1533,13 @@ if (u_fixtureBloom > 0.0 && f_lmSurf > 0.5 && orig_alpha > 0.99 && blend_mode !=
             bool bReflects = tex_mode != TEX_MODE_TEST;
             fragColorSSR = float4(ssr_octEncode(n), bReflects ? ppl_P.y : -ppl_P.y, 1.0);
             fragColorMat = float4(mat_rough, mat_metal, 0.0, 1.0);
+        }
+        
+        
+        if (u_sky == 2)
+        {
+            fragColorSSR = float4(0.0, 0.0, -1000.0 - abs(ppl_P.y), 1.0);
+            fragColorMat = float4(0.0);
         }
     }
 fragColorEmiss = finalEmiss;

@@ -76,7 +76,8 @@ void run()
 #undef gfx_yflip
 #undef gfx_targetH
 #undef GFX_DFDY
-vertex V2F vmain(VIn in [[stage_in]], constant U& u [[buffer(1)]])
+vertex V2F vmain(VIn in [[stage_in]],
+                 constant U& u [[buffer(1)]])
 {
     VCtx c;
     c.gfxU = &u;
@@ -128,6 +129,7 @@ struct FCtx {
 void run()
 {
     float4 d = tex2.sample(tex2S, f_uv);
+    
     
     if (d.a > 0.5 && d.z < -500.0) {
         fragColor = float4(float3(0.020, 0.021, 0.024) + tex.sample(texS, f_uv).rgb * 1.6, 0.12 * param2);

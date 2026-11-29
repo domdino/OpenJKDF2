@@ -37,6 +37,7 @@
 #include "stdPlatform.h"
 #include "Engine/sithSky.h" // Added (remaster)
 #define RD_PROC_FLAG_SKY 0x10000000u // Added (remaster): volumetric sky surface (rdCache, std3D)
+#define RD_PROC_FLAG_PLAINSKY 0x04000000u // Added (remaster): ordinary sky surface (the original texture; rdCache, std3D)
 
 #if defined(TARGET_TWL)
 #include <nds.h>
@@ -2283,6 +2284,10 @@ void sithRender_RenderSectors()
                 // Added (remaster): volumetric sky replaces this level's sky texture (sithSky).
                 if (UNLIKELY(sithSky_GetActive()) && ((flags & (SITH_SURFACE_HORIZON_SKY | SITH_SURFACE_CEILING_SKY)) || sithSky_IsSkyMaterial(v58)))
                     procEntry->light_flags |= RD_PROC_FLAG_SKY;
+                // Added (remaster): any other sky (a starfield, say) is drawn as before but marked as sky,
+                // so fog and haze only cover the air in front of it, not the sky itself.
+                else if (flags & (SITH_SURFACE_HORIZON_SKY | SITH_SURFACE_CEILING_SKY))
+                    procEntry->light_flags |= RD_PROC_FLAG_PLAINSKY;
                 procEntry->type = v57;
                 rend_flags = 1;
                 if ( v59 >= 4 )

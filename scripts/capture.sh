@@ -14,7 +14,7 @@
 # off. Vsync is off so frame times show real cost, not the display refresh.
 #
 # Env: CAPTURE_MAP (default 01narshadda.jkl), CAPTURE_DELAY (s, default 8),
-#      CAPTURE_FRAMES (default 600), CAPTURE_HD (1 = use hd/jkgm textures, 0 = originals), CAPTURE_WARP ("x y z pitch yaw roll", camera
+#      CAPTURE_FRAMES (default 600), CAPTURE_HD (1 = use hd/jkgm textures, 0 = originals, bake = original textures with the baked light), CAPTURE_WARP ("x y z pitch yaw roll", camera
 #      position; each run prints the warp it ended at, so a good view can be reused),
 #      CAPTURE_PITCH (head pitch in degrees, + = look up),
 #      CAPTURE_VIDEO (e.g. 'video\\01-02a.smk': shoot that cutscene CAPTURE_DELAY s in),
@@ -80,6 +80,13 @@ ORIG="${CAPTURE_ORIGINAL:-0}"
 [ -d "$ROOT/hd/jkgm" ] && [ ! -e "$ROOT/hd/jkgm/atmos" ] && ln -s "$ROOT/atmos" "$ROOT/hd/jkgm/atmos"
 if [ "${CAPTURE_HD:-1}" = "1" ] && [ "$ORIG" != "1" ] && [ -d "$ROOT/hd/jkgm" ]; then
     ln -s "$ROOT/hd/jkgm" "$CAPROOT/jkgm"
+elif [ "${CAPTURE_HD:-1}" = "bake" ] && [ "$ORIG" != "1" ] && [ -d "$ROOT/hd/jkgm" ]; then
+    # Baked lighting and fog, original textures: tells a texture problem from a lighting one.
+    BAKEONLY="$ROOT/logs/captures/.jkgm_bake"
+    rm -rf "$BAKEONLY"; mkdir -p "$BAKEONLY"
+    ln -s "$ROOT/hd/jkgm/lightmaps" "$BAKEONLY/lightmaps"
+    ln -s "$ROOT/atmos" "$BAKEONLY/atmos"
+    ln -s "$BAKEONLY" "$CAPROOT/jkgm"
 fi
 # The 1997 game: set the converted models (loose files in 3do) aside for this run only.
 ORIG_CVARS=""

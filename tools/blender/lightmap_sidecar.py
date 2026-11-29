@@ -58,6 +58,24 @@ def main():
             floored += 1
     if floored:
         print("SIDECAR: %d surfaces floored at their sector's ambient light" % floored)
+        # ...and never far above it either. A recovered light sits right against some faces and
+        # its near field bakes them 20-60x their 1998 light (s5l4's glyph doorway, a light fixture
+        # at 1.0 in 1998, came out at 12 and bloomed into a white-out). Each surface is capped at
+        # 1.2x its brightest 1998 corner (about 1.8x in game after the gain), at least 0.4.
+        capped = 0
+        for s in d["surfaces"]:
+            lm = s.get("lm")
+            if not lm or not floored:
+                continue
+            orig = s.get("rgb") or [[i, i, i] for i in s.get("intensities", [])]
+            if not orig:
+                continue
+            cap = max(1.2 * float(np.max(orig)), 0.4)
+            r = rgb[lm["y"]:lm["y"] + lm["h"], lm["x"]:lm["x"] + lm["w"]]
+            if r.max() > cap:
+                capped += 1
+            np.minimum(r, cap, out=r)
+        print("SIDECAR: %d surfaces capped at 1.2x their 1998 light" % capped)
     rgb = rgb.astype(np.float16)
 
     n = max(s["index"] for s in d["surfaces"]) + 1

@@ -42,7 +42,7 @@ That breaks down into concrete engine work:
 | 3 | HD textures with material maps, true-colour replacement loader | In progress |
 | 4 | Models: Blender import/export for .3DO and .KEY, new Kyle and stormtroopers | In progress |
 | 5 | Cutscenes: upscaled and graded, played from modern video files | In progress |
-| 6 | Mysteries of the Sith: the same treatment for the expansion | Started: runs, support checked |
+| 6 | Mysteries of the Sith: the same treatment for the expansion | In progress: all 14 levels baked, HD textures |
 
 ### Stage 2 checklist
 
@@ -128,9 +128,24 @@ That breaks down into concrete engine work:
 - [ ] Grade in After Effects
 - [ ] Playtest every cutscene in game
 
+### Stage 6 checklist (Mysteries of the Sith)
+
+- [x] Support check: all 14 levels run on our build, coloured lighting, music, remaster effects
+- [x] Light bake for all 14 levels, in colour, floored at the 1998 sector light and capped near it
+- [x] HD textures from JKM Remastered 3.0 (1,105 textures), glow and starfield fixes
+- [x] Starfields visible through fog and haze
+- [ ] Tune the open looks: Katraasii's fog over the courtyard, the lower Sith doorway glow
+- [ ] Texture God for the textures no pack covers
+- [ ] Mara Jade HD model
+- [ ] Cutscenes upscaled (Dom)
+
 ## Latest
 
 Every comparison below is the real 1997 game (original models, textures and lighting) on the left and the remaster on the right. New work lands on feature branches first and merges here once it's been checked.
+
+**Mysteries of the Sith, lit.** All 14 levels of the expansion now have baked light in their own colours, held close to how the 1998 game lit them (never darker than a room's ambient light, never far brighter than its original light), and open-space levels show their stars again.
+
+![Mysteries of the Sith: 1998 vs baked light and HD textures, six levels](../docs/screenshots/mots-light-bake.jpg)
 
 **Where it stands, level by level.** The real 1997 game beside the remaster as it runs today on the native Metal renderer, with everything below switched on.
 

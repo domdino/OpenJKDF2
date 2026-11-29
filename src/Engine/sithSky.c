@@ -1,6 +1,7 @@
 // Added (remaster): volumetric cloud sky presets, lightning and cloud noise. See sithSky.h.
 
 #include "sithSky.h"
+#include "Main/Main.h" // Added (remaster): Main_bMotsCompat
 
 #include <stdlib.h>
 #include <string.h>
@@ -120,9 +121,13 @@ static const sithSkyPreset* sithSky_FindForWorld(SithWorld* pWorld)
         if (!(s->flags & (SITH_SURFACE_CEILING_SKY | SITH_SURFACE_HORIZON_SKY))) continue;
         rdMaterial* m = s->surfaceInfo.face.material;
         if (!m) continue;
-        for (size_t p = 0; p < sizeof(sithSky_aPresets) / sizeof(sithSky_aPresets[0]); p++)
+        for (size_t p = 0; p < sizeof(sithSky_aPresets) / sizeof(sithSky_aPresets[0]); p++) {
+            // Mysteries of the Sith uses 00starry for open space (the asteroid levels), not
+            // Nar Shaddaa's smog; its storm sky (the swamp, the Sith temple) keeps the preset.
+            if (Main_bMotsCompat && !strcmp(sithSky_aPresets[p].pName, "narshadda")) continue;
             for (int k = 0; k < 4 && sithSky_aPresets[p].aMats[k]; k++)
                 if (sithSky_MatMatches(m->mat_fpath, sithSky_aPresets[p].aMats[k])) counts[p]++;
+        }
     }
     for (size_t p = 0; p < sizeof(sithSky_aPresets) / sizeof(sithSky_aPresets[0]); p++)
         if (counts[p] > bestCount) { bestCount = counts[p]; best = (int)p; }

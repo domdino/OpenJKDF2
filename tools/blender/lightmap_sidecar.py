@@ -87,6 +87,11 @@ def main():
         # original's overall brightness at the first level). bakeGain in atmos/<level>.json
         # multiplies on top.
         gain = float(argv[argv.index("--gain") + 1]) if "--gain" in argv else (1.5 if floored else 1.0)
+        # MotS's recovered lights fit its 1998 light less well (R^2 about 0.6 against Jedi Knight's
+        # 0.7-0.9), so a few per cent of surfaces bake near black where the original was lit; a
+        # larger share of the 1998 light as the floor keeps those close to the original.
+        if floored and "--fill" not in argv:
+            fill = 0.6
         f.write(struct.pack("<5I2f", 1, len(d["verts"]), n, W, H, fill, gain))
         f.write(rec.tobytes())
         f.write(rgb.tobytes())

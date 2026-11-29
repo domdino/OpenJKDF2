@@ -6,9 +6,11 @@
 #   scripts/install_cast.sh ky st io        install just these
 #   scripts/install_cast.sh --remove        remove all installed models (back to the 1997 cast)
 #   DATA=gamedata/capture scripts/install_cast.sh ...   another data folder (captures)
+#   GAME=mots scripts/install_cast.sh       Mysteries of the Sith (gamedata/mots; characters and pickups only)
 set -e
 cd "$(dirname "$0")/.."
 DATA="${DATA:-gamedata/jk1}"
+[ "${GAME:-}" = "mots" ] && [ "$DATA" = "gamedata/jk1" ] && DATA="gamedata/mots"
 
 if [ "$1" = "--remove" ]; then
     for d in hd/models_ja/*/; do
@@ -26,6 +28,30 @@ mkdir -p "$DATA/3do/mat"
 [ -e "$DATA/jkgm" ] || ln -s "$PWD/hd/jkgm" "$DATA/jkgm"
 names="$*"
 [ -n "$names" ] || names=$(ls hd/models_ja | grep -v '^weapons$\|^fp$\|^fp_jke$\|^tp_jke$\|^saber$')
+
+# Mysteries of the Sith (GAME=mots, data in gamedata/mots unless DATA says otherwise): the
+# characters it shares with Jedi Knight are the same models (skeleton, rest pose, vertices), so
+# the converted ones drop in. Not the third-person weapons: Mara is still the 1998 model and her
+# hand is part of those meshes (the handless ones are for our new Kyle), and not Kyle's
+# first-person arms (Mara has her own, bryv_m.3do ...). Weapon and saber pickups are fine.
+if [ "${GAME:-}" = "mots" ]; then
+    mkdir -p "$DATA/3do/mat"
+    [ -e "$DATA/jkgm" ] || ln -s "$PWD/hd/jkgm" "$DATA/jkgm"
+    count=0
+    for n in $names; do
+        d="hd/models_ja/$n"
+        [ -f "$d/$n.3do" ] && [ -f "$d/$n.skn" ] || continue
+        cp "$d/$n.3do" "$d/$n.skn" "$DATA/3do/"
+        cp "$d"/mat/*.mat "$DATA/3do/mat/"
+        count=$((count + 1))
+    done
+    for p in hd/models_ja/saber/sab0.3do hd/models_ja/saber/sabp.3do hd/models_ja/tp_jke/*p.3do; do
+        [ -f "$p" ] && cp "$p" "$DATA/3do/"
+    done
+    cp hd/models_ja/saber/mat/*.mat hd/models_ja/tp_jke/mat/*.mat "$DATA/3do/mat/" 2>/dev/null || true
+    echo "installed $count character(s) and the weapon/saber pickups into $DATA/3do (Mysteries of the Sith)"
+    exit 0
+fi
 count=0
 for n in $names; do
     d="hd/models_ja/$n"

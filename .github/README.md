@@ -42,7 +42,7 @@ That breaks down into concrete engine work:
 | 3 | HD textures with material maps, true-colour replacement loader | In progress |
 | 4 | Models: Blender import/export for .3DO and .KEY, new Kyle and stormtroopers | In progress |
 | 5 | Cutscenes: upscaled and graded, played from modern video files | In progress |
-| 6 | Mysteries of the Sith: the same treatment for the expansion | In progress: all 14 levels baked, HD textures |
+| 6 | Mysteries of the Sith: the same treatment for the expansion | In progress: all 14 levels baked, HD textures, shared cast |
 
 ### Stage 2 checklist
 
@@ -134,6 +134,8 @@ That breaks down into concrete engine work:
 - [x] Light bake for all 14 levels, in colour, floored at the 1998 sector light and capped near it
 - [x] HD textures from JKM Remastered 3.0 (1,105 textures), glow and starfield fixes
 - [x] Starfields visible through fog and haze
+- [x] The Jedi Knight cast in MotS (stormtroopers, officers, commandos, Grans, Rodians, Trandoshans, Ugnaughts: 376 of its 1,243 characters)
+- [ ] HD models for MotS's own characters (pirates, Weequays and others)
 - [ ] Tune the open looks: Katraasii's fog over the courtyard, the lower Sith doorway glow
 - [ ] Texture God for the textures no pack covers
 - [ ] Mara Jade HD model
@@ -142,6 +144,10 @@ That breaks down into concrete engine work:
 ## Latest
 
 Every comparison below is the real 1997 game (original models, textures and lighting) on the left and the remaster on the right. New work lands on feature branches first and merges here once it's been checked.
+
+**The Jedi Knight cast in Mysteries of the Sith.** The expansion reuses Jedi Knight's characters unchanged (same skeletons, poses and vertices), so the Jedi Academy conversions drop straight in: about a third of its characters, including every stormtrooper. Mara and the expansion's own characters are still the 1998 models.
+
+![Mysteries of the Sith: 1998 characters vs the converted cast](../docs/screenshots/mots-cast.jpg)
 
 **Mysteries of the Sith, lit.** All 14 levels of the expansion now have baked light in their own colours, held close to how the 1998 game lit them (never darker than a room's ambient light, never far brighter than its original light), and open-space levels show their stars again.
 

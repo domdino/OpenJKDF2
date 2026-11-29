@@ -121,6 +121,7 @@ flex_t jkPlayer_skySunElevation = -999.0;                   // Added (remaster):
 flex_t jkPlayer_saberGlowStrength = 1.0;                    // Added (remaster)
 int jkPlayer_bSaberTrails = 1;                              // Added (remaster): swing trails
 int jkPlayer_bAutoRenderScale = 1;                          // Added (remaster): render scale for huge displays
+flex_t jkPlayer_anamorphic = 0.5; // Added (remaster): anamorphic lens streaks from bright lights (r_anamorphic, 0 = off)
 flex_t jkPlayer_filmGrain = 0.35; // Added (remaster): film grain strength (r_filmGrain, 0 = off)
 flex_t jkPlayer_contrast = 0.25; // Added (remaster): extra contrast, an S-curve after the grade (r_contrast, 0 = off)
 flex_t jkPlayer_temporalScale = 0.5; // Added (remaster): render scale with temporal MetalFX (r_temporalScale)
@@ -338,6 +339,7 @@ void jkPlayer_StartupVars()
     sithCvar_RegisterFlex("r_skySunElevation",          -999.0,                     &jkPlayer_skySunElevation,          CVARFLAG_LOCAL);
     // Very large displays (over ~14 megapixels) render the 3D scene scaled down to that budget.
     sithCvar_RegisterBool("r_autoRenderScale",          1,                          &jkPlayer_bAutoRenderScale,         CVARFLAG_LOCAL);
+    sithCvar_RegisterFlex("r_anamorphic",               0.5,                        &jkPlayer_anamorphic,               CVARFLAG_LOCAL); // Added (remaster)
     sithCvar_RegisterFlex("r_filmGrain",                0.35,                       &jkPlayer_filmGrain,                CVARFLAG_LOCAL); // Added (remaster)
     sithCvar_RegisterFlex("r_contrast",                 0.25,                       &jkPlayer_contrast,                 CVARFLAG_LOCAL); // Added (remaster)
     sithCvar_RegisterFlex("r_temporalScale",            0.5,                        &jkPlayer_temporalScale,            CVARFLAG_LOCAL); // Added (remaster)

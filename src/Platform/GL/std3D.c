@@ -102,6 +102,8 @@ typedef struct std3DFramebuffer
     std3DIntermediateFbo blur2;
     std3DIntermediateFbo blur3;
     std3DIntermediateFbo blur4;
+    std3DIntermediateFbo streakA; // Added (remaster): anamorphic streaks, quarter resolution
+    std3DIntermediateFbo streakB;
     //std3DIntermediateFbo blurBlend;
 
     std3DIntermediateFbo ssaoBlur1;
@@ -193,6 +195,7 @@ static int std3D_ssrHaveCamera = 0;
 std3DSimpleTexStage std3D_hazeStage;
 // Added (remaster): volumetric fog (sithAtmos), lit by the baked light volume.
 std3DSimpleTexStage std3D_fogStage;
+std3DSimpleTexStage std3D_streakStage; // Added (remaster): anamorphic streaks
 std3DSimpleTexStage std3D_bloomMixStage; // Added (remaster): bloom's five composite passes in one
 std3DSimpleTexStage std3D_fogUpStage; // Added (remaster): half-resolution fog back to full, depth-aware
 std3DSimpleTexStage std3D_flareStage; // Added (remaster): lens flares
@@ -508,6 +511,8 @@ void std3D_generateFramebuffer(int32_t width, int32_t height, std3DFramebuffer* 
         std3D_generateIntermediateFbo(pFb->blur1.w/4, pFb->blur1.h/4, &pFb->blur2, 1);
         std3D_generateIntermediateFbo(pFb->blur2.w/4, pFb->blur2.h/4, &pFb->blur3, 1);
         std3D_generateIntermediateFbo(pFb->blur3.w/4, pFb->blur3.h/4, &pFb->blur4, 1);
+        std3D_generateIntermediateFbo(width / 4, height / 4, &pFb->streakA, 1); // Added (remaster): anamorphic streaks
+        std3D_generateIntermediateFbo(width / 4, height / 4, &pFb->streakB, 1);
 
         /*pFb->blur1.iw = width;
         pFb->blur1.ih = height;
@@ -581,6 +586,8 @@ void std3D_deleteFramebuffer(std3DFramebuffer* pFb)
     std3D_deleteIntermediateFbo(&pFb->blur2);
     std3D_deleteIntermediateFbo(&pFb->blur3);
     std3D_deleteIntermediateFbo(&pFb->blur4);
+    std3D_deleteIntermediateFbo(&pFb->streakA);
+    std3D_deleteIntermediateFbo(&pFb->streakB);
     //std3D_deleteIntermediateFbo(&pFb->blurBlend);
 
     std3D_deleteIntermediateFbo(&pFb->ssaoBlur1);
@@ -723,6 +730,7 @@ int init_resources()
     if (!std3D_loadSimpleTexProgram("shaders/haze", &std3D_hazeStage)) return false;
     // Added (remaster): volumetric fog. Not fatal if it fails: haze is the fallback.
     if (!std3D_loadSimpleTexProgram("shaders/fogup", &std3D_fogUpStage)) std3D_fogUpStage.program = 0; // Added (remaster)
+    if (!std3D_loadSimpleTexProgram("shaders/streak", &std3D_streakStage)) std3D_streakStage.program = 0; // Added (remaster)
     if (std3D_loadSimpleTexProgram("shaders/bloommix", &std3D_bloomMixStage)) { // Added (remaster): blur 3 and 4 on units 3 and 4
         gfx_ProgramUse(std3D_bloomMixStage.program);
         gfx_Uniform1i(std3D_tryFindUniform(std3D_bloomMixStage.program, "tex4"), 3);
@@ -4009,6 +4017,21 @@ void std3D_DrawSceneFbo()
         std3D_DrawSimpleTex(&std3D_texFboStage, pOut, std3D_pFb->blur2.tex, 0, 0, 1.0, bloom_intensity * 1.0, jkPlayer_gamma, 0);
         std3D_DrawSimpleTex(&std3D_texFboStage, pOut, std3D_pFb->blur3.tex, 0, 0, 1.0, bloom_intensity * 1.0, jkPlayer_gamma, 0);
         std3D_DrawSimpleTex(&std3D_texFboStage, pOut, std3D_pFb->blur4.tex, 0, 0, 1.0, bloom_intensity * 0.8, jkPlayer_gamma, 0);
+        }
+
+        // Added (remaster): anamorphic streaks (streak_f.glsl, r_anamorphic): the brightest light
+        // in the glow buffer, smeared sideways three times (each pass reaching 4x further), tinted
+        // and added. All at quarter resolution.
+        if (jkPlayer_anamorphic > 0.0 && std3D_streakStage.program && std3D_pFb->streakA.fbo) {
+            gfx_Enable(GFX_STATE_BLEND, 0);
+            std3D_DrawSimpleTex(&std3D_streakStage, &std3D_pFb->streakA, std3D_pFb->tex1, 0, 0, 0.0, 0.0, 0.0, 0);
+            std3D_DrawSimpleTex(&std3D_streakStage, &std3D_pFb->streakB, std3D_pFb->streakA.tex, 0, 0, 1.0, 1.0, 0.0, 0);
+            std3D_DrawSimpleTex(&std3D_streakStage, &std3D_pFb->streakA, std3D_pFb->streakB.tex, 0, 0, 4.0, 1.0, 0.0, 0);
+            std3D_DrawSimpleTex(&std3D_streakStage, &std3D_pFb->streakB, std3D_pFb->streakA.tex, 0, 0, 16.0, 1.0, 0.0, 0);
+            gfx_Enable(GFX_STATE_BLEND, 1);
+            gfx_BlendFunc(GFX_BF_ONE, GFX_BF_ONE);
+            std3D_DrawSimpleTex(&std3D_streakStage, pOut, std3D_pFb->streakB.tex, 0, 0, (float)jkPlayer_anamorphic, 2.0, 0.0, 0);
+            gfx_BlendFunc(GFX_BF_SRC_ALPHA, GFX_BF_ONE_MINUS_SRC_ALPHA);
         }
 
         // Added (remaster): lens flares (streak, ghosts, halo) from the bloom source.

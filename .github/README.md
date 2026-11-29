@@ -69,6 +69,7 @@ That breaks down into concrete engine work:
 - [x] Fog volumes placed by hand in Blender (`tools/blender/atmos_volumes.py`)
 - [x] Smoke and steam emitters, placed in Blender, lit by the bake
 - [x] Dust in the light; light shafts that stop at walls ([plan](../docs/stage2-atmosphere-plan.md))
+- [x] Lightsaber dismemberment on ordinary enemies (`g_dismember`)
 - [x] One-switch preset: `remaster 1` in the console
 
 ### Stage 3 checklist

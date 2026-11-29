@@ -54,6 +54,7 @@ extern int jkSaber_bladeDrawActive;
 int Window_isHiDpi_tmp = 0;
 int Window_isFullscreen_tmp = 0;
 int jkPlayer_fov = 90;
+int jkPlayer_dismember = 1; // Added (remaster): saber killing blows cut off limbs of ordinary enemies
 flex_t jkPlayer_aimZoom = 0.7; // Added (remaster): holding the left trigger narrows the view to this fraction
 int jkPlayer_fovIsVertical = 1;
 int jkPlayer_enableTextureFilter = 0;
@@ -343,6 +344,7 @@ void jkPlayer_StartupVars()
     sithCvar_RegisterFlex("r_gamma",                    1.0,                        &jkPlayer_gamma,                    CVARFLAG_LOCAL);
     sithCvar_RegisterBool("r_bEnableJkgm",              1,                          &jkPlayer_bEnableJkgm,              CVARFLAG_LOCAL|CVARFLAG_READONLY);
     sithCvar_RegisterBool("r_bEnableTexturePrecache",   1,                          &jkPlayer_bEnableTexturePrecache,   CVARFLAG_LOCAL|CVARFLAG_READONLY);
+    sithCvar_RegisterBool("g_dismember",               1,                          &jkPlayer_dismember,                CVARFLAG_LOCAL); // Added (remaster)
     sithCvar_RegisterFlex("g_aimZoom",                 0.7,                        &jkPlayer_aimZoom,                  CVARFLAG_LOCAL); // Added (remaster)
     sithCvar_RegisterBool("g_bKeepCorpses",             0,                          &jkPlayer_bKeepCorpses,             CVARFLAG_LOCAL);
     sithCvar_RegisterBool("menu_bFastMissionText",      FAST_MISSION_TEXT_DEFAULT,  &jkPlayer_bFastMissionText,         CVARFLAG_LOCAL);

@@ -1,4 +1,5 @@
 #include "jkDev.h"
+#include "Gameplay/jkDismember.h" // Added (remaster)
 
 #include "General/stdHashtbl.h"
 #include "General/stdBitmap.h"
@@ -78,6 +79,7 @@ void jkDev_Startup()
     jkDev_RegisterCmd(jkDev_CmdJump, "hyper", "", 0);
     jkDev_RegisterCmd(jkDev_CmdEndLevel2, "thereisnotry", "", 0);
     jkDev_RegisterCmd(jkDev_CmdAllWeapons, "red5", "", 0);
+    jkDev_RegisterCmd(jkDismember_CmdTest, "cutlimb", "", 0); // Added (remaster): dismemberment test
     jkDev_RegisterCmd(jkDev_CmdAllItems, "wamprat", "", 0);
     jkDev_RegisterCmd(jkDev_CmdLightMaster, "imayoda", "", 0); // MOTS removed
     jkDev_RegisterCmd(jkDev_CmdDarkMaster, "sithlord", "", 0); // MOTS removed

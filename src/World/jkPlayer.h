@@ -139,6 +139,7 @@ extern int jkPlayer_aMotsFpBins[74];
 
 #ifdef QOL_IMPROVEMENTS
 extern int jkPlayer_fov;
+extern int jkPlayer_dismember; // Added (remaster): g_dismember
 extern flex_t jkPlayer_aimZoom; // Added (remaster): left-trigger zoom, as a fraction of the FOV (1 = off)
 extern int jkPlayer_fovIsVertical;
 extern int jkPlayer_enableTextureFilter;

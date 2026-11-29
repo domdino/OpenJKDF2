@@ -136,6 +136,7 @@ typedef struct rdSkin
     int numNodes;
     rdMatrix34* aBindToNode;   // per node: inverse(rest_j) * rest_meshNode
     int bBindReady;
+    int* aFaceNode;            // per face: the node most of its vertices follow (for cutting limbs off)
 } rdSkin;
 
 #ifndef JKM_TYPES
@@ -245,5 +246,14 @@ void rdModel3_EnsureMaterialData(rdThing *pRdThing);
 #endif
 
 //static int (__cdecl *rdModel3_CalcVertexNormals)(rdModel3 *model) = (void*)rdModel3_CalcVertexNormals_ADDR;
+
+
+// Added (remaster): dismemberment (jkDismember.c). A model can be drawn with some of its nodes
+// hidden: rigid meshes on a hidden node are skipped, and faces of a skinned mesh are skipped when
+// the node they mostly follow is hidden. Nodes the game amputated (paJointAmputationFlags, kept in
+// saves) hide themselves and everything below them. The hook may also replace the joint matrices
+// (a severed limb keeps the pose it had when it was cut) and returns its own mask (1 = shown).
+typedef const uint8_t* (*rdModel3_DismemberHook_t)(rdThing* pThing, const rdMatrix34* pPlacement);
+extern rdModel3_DismemberHook_t rdModel3_pDismemberHook;
 
 #endif // _RDMODEL3_H

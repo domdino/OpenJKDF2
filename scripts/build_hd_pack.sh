@@ -55,6 +55,7 @@ python3 -I "$ROOT/tools/jkgm_rebuild.py" "$RAW" "$RAW/z" \
 
 echo "Making matches palette-correct (engine hashes per level palette)..."
 python3 -I "$ROOT/tools/jkgm_signatures.py" "$ROOT/hd/jkgm/materials"
+python3 -I "$ROOT/tools/jkgm_fix_glow.py" "$ROOT/hd/jkgm/materials"   # glow maps that are the colour map again
 
 rm -rf "$RAW"
 echo "Done: hd/jkgm/materials (scripts/run.sh links it into the game data)."

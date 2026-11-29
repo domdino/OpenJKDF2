@@ -40,5 +40,6 @@ mkdir -p "$STAGE/sig" && mv "$STAGE/motsnup" "$STAGE/sig/"
 python3 -I "$ROOT/tools/jkgm_signatures.py" "$STAGE/sig" --game "$ROOT/gamedata/mots"
 rm -rf "$ROOT/hd/jkgm/materials/motsnup"
 mv "$STAGE/sig/motsnup" "$ROOT/hd/jkgm/materials/motsnup"
+python3 -I "$ROOT/tools/jkgm_fix_glow.py" "$ROOT/hd/jkgm/materials"   # glow maps that are the colour map again
 rm -rf "$RAW" "$STAGE"
 echo "Done: hd/jkgm/materials/motsnup"
